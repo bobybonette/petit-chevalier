@@ -277,6 +277,10 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 
+	if idx == 0 and not Game.cuts_seen.has("kidnap"):
+		Cutscene.play.call_deferred(self, "kidnap", 0, func():
+			Game.cuts_seen.append("kidnap")
+			Game.save_game())
 	_build_ambient()
 	var gr := Gradient.new()
 	gr.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
@@ -1852,6 +1856,15 @@ func _pick(dr: Drop) -> void:
 
 
 func _finish() -> void:
+	var ak := Cutscene.ambush_kind(idx)
+	if ak != "" and not Game.done_levels.has(idx) and done == 0:
+		done = 3
+		Cutscene.play(self, "ambush", idx, func(): _finish_real())
+		return
+	_finish_real()
+
+
+func _finish_real() -> void:
 	done = 1
 	done_t = 0.0
 	Game.sfx("win")

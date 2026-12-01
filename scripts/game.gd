@@ -20,6 +20,7 @@ var done_levels: Array = []
 var owned: Array = []
 var equipped := {}
 var story_seen := false
+var cuts_seen: Array = []
 var cls := ""
 var pending_level := 0
 var last_level := -1
@@ -59,6 +60,7 @@ func save_game() -> void:
 	var c := ConfigFile.new()
 	c.set_value("save", "unlocked", unlocked)
 	c.set_value("save", "story_seen", story_seen)
+	c.set_value("save", "cuts_seen", cuts_seen)
 	c.set_value("save", "cls", cls)
 	c.set_value("save", "xp", xp)
 	c.set_value("save", "bonus", bonus)
@@ -102,6 +104,7 @@ func load_game() -> void:
 	_ensure_weapons()
 	unlocked = int(c.get_value("save", "unlocked", 1))
 	story_seen = bool(c.get_value("save", "story_seen", false))
+	cuts_seen = c.get_value("save", "cuts_seen", [])
 	cls = str(c.get_value("save", "cls", ""))
 	master = float(c.get_value("set", "master", master))
 	music = float(c.get_value("set", "music", music))

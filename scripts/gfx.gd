@@ -2576,3 +2576,157 @@ static func armor_icon(ci: CanvasItem, pos: Vector2, s: float, col: Color, t: fl
 	var sp: float = 0.5 + 0.5 * sin(t * 4.0)
 	ci.draw_line(Vector2(14, -16 - sp * 2.0), Vector2(14, -10 + sp * 2.0), Color(1, 1, 0.85, 0.8), 2.0)
 	reset(ci)
+
+
+# ---------------------------------------------------------------- la princesse Élodie
+static func princess(ci: CanvasItem, pos: Vector2, s: float, t: float, face: float = 1.0, walk: bool = false, arms: float = 0.0, scared: float = 0.0, lift: float = 0.0, joy: float = 0.0) -> void:
+	var skin := Color("ffd9b3")
+	var hair := Color("f2b84b")
+	var hair_d := Color("c98a1e")
+	var pink := Color("ff7eb6")
+	var pink_l := Color("ffa6cf")
+	var pink_d := Color("d94c8c")
+	ci.draw_set_transform_matrix(Transform2D(0.0, Vector2(s * face, s), 0.0, pos))
+	ci.draw_colored_polygon(ellipse_pts(Vector2.ZERO, 24.0, 6.0), Color(0, 0, 0, 0.25))
+	ci.draw_set_transform_matrix(Transform2D(0.0, Vector2(s * face, s), 0.0, pos + Vector2(0, -lift)))
+	var bob: float = (absf(sin(t * 12.0)) * 3.0) if walk else sin(t * 2.5) * 1.0
+	bob += joy * absf(sin(t * 10.0)) * 6.0
+	var sway: float = sin(t * 3.0 + 1.0) * 2.0 + (sin(t * 14.0) * 3.0 if walk else 0.0) + scared * sin(t * 30.0) * 1.5
+	# cheveux (arrière)
+	shape(ci, PackedVector2Array([Vector2(-15, -80 - bob), Vector2(15, -80 - bob), Vector2(19, -52), Vector2(15, -30 + sway), Vector2(-15, -30 - sway), Vector2(-19, -52)]), hair_d, 3.5)
+	# robe
+	var skirt := PackedVector2Array([Vector2(-8, -46 - bob), Vector2(8, -46 - bob), Vector2(18, -26), Vector2(27 + sway, -7), Vector2(20, -2), Vector2(10, -6), Vector2(0, -2), Vector2(-10, -6), Vector2(-20, -2), Vector2(-27 + sway, -7), Vector2(-18, -26)])
+	shape(ci, skirt, pink, 4.0)
+	ci.draw_line(Vector2(0, -44 - bob), Vector2(-9, -6), pink_d, 2.5)
+	ci.draw_line(Vector2(0, -44 - bob), Vector2(9, -6), pink_d, 2.5)
+	rect(ci, Rect2(-10, -52 - bob, 20, 8), 3.0, Color("ffd23f"), 3.0)
+	shape(ci, PackedVector2Array([Vector2(-10, -66 - bob), Vector2(10, -66 - bob), Vector2(9, -50 - bob), Vector2(-9, -50 - bob)]), pink_l, 3.5)
+	# bras
+	var sh_f := Vector2(9, -62 - bob)
+	var sh_b := Vector2(-9, -62 - bob)
+	var hand_f := Vector2(15, -42).lerp(Vector2(22, -94 + sin(t * 9.0) * 7.0), arms).lerp(Vector2(10, -80), scared).lerp(Vector2(24, -96 + sin(t * 12.0) * 4.0), joy)
+	var hand_b := Vector2(-15, -42).lerp(Vector2(-8, -80), scared).lerp(Vector2(-24, -96 + sin(t * 12.0 + 1.0) * 4.0), joy)
+	for pair in [[sh_b, hand_b], [sh_f, hand_f]]:
+		var el: Vector2 = _elbow(pair[0], pair[1], 12.0, 12.0)
+		_limb(ci, pair[0], el, 7.0, pink)
+		_limb(ci, el, pair[1], 6.0, skin)
+		blob(ci, pair[1], 4.5, 4.5, skin, 2.5)
+	# pieds
+	var st: float = sin(t * 14.0) * 3.0 if walk else 0.0
+	blob(ci, Vector2(-8, -1 - maxf(st, 0.0)), 6, 3, Color("8a4a2a"), 2.5)
+	blob(ci, Vector2(8, -1 - maxf(-st, 0.0)), 6, 3, Color("8a4a2a"), 2.5)
+	# tête
+	blob(ci, Vector2(0, -74 - bob), 14, 14, skin, 4.0)
+	var ey := -69.0 - bob
+	if scared > 0.3 or joy > 0.3:
+		if scared > 0.3:
+			for ex in [4.0, 11.0]:
+				ci.draw_circle(Vector2(ex, ey), 4.0, Color.WHITE)
+				ci.draw_circle(Vector2(ex + 0.8, ey), 1.8, Color("2a1a14"))
+			blob(ci, Vector2(8, -62 - bob), 3.0, 4.5, Color("5a1a2a"), 2.0)
+		else:
+			for ex in [4.0, 11.0]:
+				ci.draw_arc(Vector2(ex, ey + 1.0), 3.0, PI * 1.1, PI * 1.9, 6, INK, 2.4)
+			ci.draw_arc(Vector2(8, -64 - bob), 5.0, 0.1, PI - 0.1, 8, INK, 2.5)
+	else:
+		for ex in [4.0, 11.0]:
+			blob(ci, Vector2(ex, ey), 1.8, 3.0, Color("2a1a14"), 0.0)
+		ci.draw_arc(Vector2(8, -63 - bob), 3.5, 0.2, PI - 0.2, 8, INK, 2.0)
+	ci.draw_circle(Vector2(12, -64 - bob), 2.6, Color(1.0, 0.5, 0.6, 0.45))
+	# frange et couronne
+	shape(ci, PackedVector2Array([Vector2(-14, -80 - bob), Vector2(14, -80 - bob), Vector2(15, -73 - bob), Vector2(9, -78 - bob), Vector2(1, -76 - bob), Vector2(-8, -79 - bob), Vector2(-15, -72 - bob)]), hair, 3.0)
+	shape(ci, PackedVector2Array([Vector2(-9, -86 - bob), Vector2(-9, -95 - bob), Vector2(-4.5, -90 - bob), Vector2(0, -97 - bob), Vector2(4.5, -90 - bob), Vector2(9, -95 - bob), Vector2(9, -86 - bob)]), Color("ffd23f"), 2.5)
+	reset(ci)
+
+
+# ---------------------------------------------------------------- les méchants de l'enlèvement
+static func villain(ci: CanvasItem, pos: Vector2, s: float, t: float, face: float = 1.0, kind: String = "roi", cast: float = 0.0, lift: float = 0.0) -> void:
+	var robe := Color("2d1b45")
+	var robe_d := Color("14091f")
+	var trim := Color("b01e3c")
+	var eye := Color("ff3b3b")
+	match kind:
+		"sorcier":
+			robe = Color("6a3aa8")
+			robe_d = Color("3a1a6a")
+			trim = Color("c78bff")
+			eye = Color("ffe14d")
+		"chevalier":
+			robe = Color("3b3b4f")
+			robe_d = Color("1d1d2b")
+			trim = Color("c0392b")
+	var floating: bool = kind != "chevalier"
+	var hover: float = (12.0 + sin(t * 2.6) * 4.0) if floating else 0.0
+	ci.draw_set_transform_matrix(Transform2D(0.0, Vector2(s * face, s), 0.0, pos))
+	ci.draw_colored_polygon(ellipse_pts(Vector2.ZERO, 34.0 - lift * 0.1, 8.0), Color(0, 0, 0, 0.28))
+	ci.draw_set_transform_matrix(Transform2D(0.0, Vector2(s * face, s), 0.0, pos + Vector2(0, -hover - lift)))
+	var w: float = sin(t * 4.0) * 3.0
+	# cape / robe
+	if kind == "chevalier":
+		shape(ci, PackedVector2Array([Vector2(-14, -84), Vector2(-34 - w, -50), Vector2(-42 - w, -8), Vector2(-26, -14), Vector2(-14, -4), Vector2(-6, -40)]), trim, 4.0)
+		shape(ci, PackedVector2Array([Vector2(-14, -44), Vector2(-14, 0), Vector2(-3, 0), Vector2(-3, -44)]), robe_d, 3.5)
+		shape(ci, PackedVector2Array([Vector2(3, -44), Vector2(3, 0), Vector2(15, 0), Vector2(15, -44)]), robe_d, 3.5)
+		rect(ci, Rect2(-17, 0 - 9, 15, 9), 3.0, Color("2a2a38"), 3.0)
+		rect(ci, Rect2(2, -9, 17, 9), 3.0, Color("2a2a38"), 3.0)
+		shape(ci, PackedVector2Array([Vector2(-20, -88), Vector2(20, -88), Vector2(18, -42), Vector2(-18, -42)]), robe, 4.5)
+		ci.draw_line(Vector2(0, -88), Vector2(0, -44), robe_d, 3.0)
+		rect(ci, Rect2(-19, -48, 38, 8), 3.0, trim, 3.0)
+	else:
+		var cloak := PackedVector2Array([Vector2(-22, -92), Vector2(22, -92), Vector2(30, -58), Vector2(38, -6 + w), Vector2(18, 4), Vector2(0, -8), Vector2(-18, 4), Vector2(-38, -6 - w), Vector2(-30, -58)])
+		shape(ci, cloak, robe, 4.5)
+		shape(ci, PackedVector2Array([Vector2(-9, -90), Vector2(9, -90), Vector2(4, -10), Vector2(-4, -10)]), robe_d, 3.0)
+		ci.draw_line(Vector2(-22, -40), Vector2(-27, -6), robe_d, 3.0)
+		ci.draw_line(Vector2(22, -40), Vector2(27, -6), robe_d, 3.0)
+		if kind == "roi":
+			for sd in [-1.0, 1.0]:
+				shape(ci, PackedVector2Array([Vector2(sd * 12.0, -94), Vector2(sd * 30.0, -128), Vector2(sd * 38.0, -88), Vector2(sd * 26.0, -78)]), robe_d, 3.5)
+				ci.draw_line(Vector2(sd * 15.0, -94), Vector2(sd * 30.0, -122), trim, 2.5)
+	# bras
+	var sh_f := Vector2(20, -86)
+	var sh_b := Vector2(-20, -86)
+	var hand_f := Vector2(28, -50).lerp(Vector2(46, -104 + sin(t * 12.0) * 3.0), cast)
+	var hand_b := Vector2(-28, -54).lerp(Vector2(-40, -100), cast * 0.7)
+	if kind == "sorcier":
+		hand_b = Vector2(-30, -56)
+		ci.draw_line(Vector2(-31, -8), Vector2(-31, -136), INK, 7.0)
+		ci.draw_line(Vector2(-31, -8), Vector2(-31, -136), Color("8a5a2a"), 3.5)
+		ci.draw_circle(Vector2(-31, -142), 11.0 + cast * 5.0, Color(trim, 0.35))
+		blob(ci, Vector2(-31, -142), 8, 8, trim, 3.0)
+	for pair in [[sh_b, hand_b], [sh_f, hand_f]]:
+		var el: Vector2 = _elbow(pair[0], pair[1], 16.0, 16.0)
+		_limb(ci, pair[0], el, 11.0, robe)
+		_limb(ci, el, pair[1], 9.0, robe_d)
+		blob(ci, pair[1], 6.5, 6.5, Color("cfc6e0") if kind != "chevalier" else Color("55556a"), 3.0)
+		for q in range(3):
+			ci.draw_line(pair[1] + Vector2(3.0, -3.0 + float(q) * 3.0), pair[1] + Vector2(10.0, -4.0 + float(q) * 4.0), INK, 2.0)
+	if cast > 0.05:
+		ci.draw_circle(hand_f, 12.0 + cast * 16.0, Color(trim, 0.3))
+		ci.draw_circle(hand_f, 6.0 + cast * 8.0, Color(1, 1, 1, 0.35 * cast))
+	# tête
+	match kind:
+		"sorcier":
+			shape(ci, PackedVector2Array([Vector2(-18, -94), Vector2(-4, -130), Vector2(14, -122), Vector2(18, -94), Vector2(14, -84), Vector2(-14, -84)]), robe, 4.0)
+			blob(ci, Vector2(4, -98), 11, 10, Color("0a0610"), 2.0)
+			for ex in [0.0, 9.0]:
+				ci.draw_circle(Vector2(ex + 2.0, -99), 5.0, Color(eye, 0.4))
+				blob(ci, Vector2(ex + 2.0, -99), 2.2, 3.2, eye, 0.0)
+		"chevalier":
+			blob(ci, Vector2(0, -104), 15, 17, Color("55556a"), 4.0)
+			rect(ci, Rect2(-3, -108, 20, 7), 3.0, Color("0a0610"), 2.0)
+			ci.draw_circle(Vector2(10, -105), 6.0, Color(eye, 0.4))
+			blob(ci, Vector2(10, -105), 5, 2, eye, 0.0)
+			for sd in [-1.0, 1.0]:
+				shape(ci, PackedVector2Array([Vector2(sd * 11.0, -112), Vector2(sd * 24.0, -124), Vector2(sd * 22.0, -144), Vector2(sd * 6.0, -120)]), Color("e9ddc0"), 3.5)
+			shape(ci, PackedVector2Array([Vector2(-4, -120), Vector2(0, -132), Vector2(4, -120)]), trim, 2.5)
+		_:
+			blob(ci, Vector2(0, -104), 14, 16, Color("cfc6e0"), 4.0)
+			for ex in [3.0, 11.0]:
+				ci.draw_circle(Vector2(ex, -106), 5.0, Color(eye, 0.4))
+				blob(ci, Vector2(ex, -106), 2.4, 3.2, eye, 0.0)
+			ci.draw_line(Vector2(0, -113), Vector2(7, -109), INK, 2.5)
+			ci.draw_line(Vector2(15, -113), Vector2(8, -109), INK, 2.5)
+			ci.draw_line(Vector2(2, -96), Vector2(13, -96), INK, 2.5)
+			for q in range(4):
+				ci.draw_line(Vector2(4.0 + float(q) * 2.6, -97), Vector2(4.0 + float(q) * 2.6, -94), INK, 1.6)
+			shape(ci, PackedVector2Array([Vector2(-14, -114), Vector2(-14, -130), Vector2(-7, -121), Vector2(0, -135), Vector2(7, -121), Vector2(14, -130), Vector2(14, -114)]), Color("ffd23f"), 3.0)
+	reset(ci)
