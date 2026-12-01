@@ -28,6 +28,7 @@ var mats: Dictionary = {}    # matériaux et potions : id -> quantité
 var armor := ""              # armure équipée (id de Bestiary.ARMORS)
 var armors_owned: Array = []
 var modal_open := false
+var touch: TouchUI
 var shake := 0.0
 var new_points := false
 
@@ -46,6 +47,8 @@ func _ready() -> void:
 	Gfx.font = f
 	load_game()
 	apply_keys()
+	touch = TouchUI.new()
+	add_child(touch)
 	_build_fade()
 	_build_audio()
 	apply_volumes()

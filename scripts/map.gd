@@ -148,7 +148,7 @@ func _process(delta: float) -> void:
 	var hover := false
 	var mp := get_global_mouse_position()
 	for si in range(stops.size()):
-		if si <= _max_stop() and mp.distance_to(stops[si]["p"]) < 32.0:
+		if si <= _max_stop() and mp.distance_to(stops[si]["p"]) < 46.0:
 			hover = true
 	armory_hover = (not Game.modal_open) and (mp.distance_to(HOUSE_POS + Vector2(0, -34)) < 60.0)
 	if armory_hover and not _armory_open():
@@ -208,7 +208,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				Game.sfx("no")
 			return
 		for si in range(stops.size()):
-			if not _is_armory(si) and mp.distance_to(stops[si]["p"]) < 32.0:
+			if not _is_armory(si) and mp.distance_to(stops[si]["p"]) < 46.0:
 				if si <= _max_stop():
 					Game.sfx("click")
 					sel = si
@@ -321,7 +321,10 @@ func _draw_anim() -> void:
 	else:
 		var lv: int = int(stops[sel]["lvl"])
 		Gfx.ctext(c, "Niveau %d — %s" % [lv + 1, Data.LEVELS[lv]["name"]], 470.0, 504.0, 22)
-	Gfx.ctext(c, "%s %s : choisir   ·   %s : jouer" % [Game.key_label("left"), Game.key_label("right"), Game.key_label("confirm")], 480.0, 28.0, 15, Color.WHITE, 4)
+	if Game.touch.enabled:
+		Gfx.ctext(c, "Touche un niveau pour jouer", 480.0, 28.0, 15, Color.WHITE, 4)
+	else:
+		Gfx.ctext(c, "%s %s : choisir   ·   %s : jouer" % [Game.key_label("left"), Game.key_label("right"), Game.key_label("confirm")], 480.0, 28.0, 15, Color.WHITE, 4)
 
 
 func _draw_gear() -> void:

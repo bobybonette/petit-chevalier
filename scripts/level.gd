@@ -126,6 +126,16 @@ var hpmax := 100.0
 var hp_show := 100.0
 var inv := 0.0
 var potion_cd := 0.0
+var combo_n := 0
+var combo_t := 0.0
+var max_combo := 0
+var intro_t := 4.2
+var cam_look := 0.0
+var vig_tex: GradientTexture2D
+var ghosts: Array = []
+var loot_log := {}
+var gold_got := 0
+var draw_k := 1.0
 var poison_t := 0.0
 var poison_dps := 0.0
 var poison_acc := 0.0
@@ -184,6 +194,7 @@ var gear_hover := false
 
 
 func _ready() -> void:
+	Game.touch.in_level = true
 	idx = clampi(Game.pending_level, 0, Data.LEVELS.size() - 1)
 	cls = Game.cls if Game.cls != "" else "guerrier"
 	K = Data.CLASSES[cls]
@@ -240,6 +251,16 @@ func _ready() -> void:
 	cam.make_current()
 
 	_build_ambient()
+	var gr := Gradient.new()
+	gr.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	gr.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.62)])
+	vig_tex = GradientTexture2D.new()
+	vig_tex.gradient = gr
+	vig_tex.fill = GradientTexture2D.FILL_RADIAL
+	vig_tex.fill_from = Vector2(0.5, 0.5)
+	vig_tex.fill_to = Vector2(1.0, 0.5)
+	vig_tex.width = 128
+	vig_tex.height = 128
 	_build_hud()
 	modals = Modals.new()
 	add_child(modals)
@@ -468,25 +489,39 @@ func _build_foreground() -> void:
 	pl.add_child(n)
 
 
+# ambiance par décor : [quantité, couleur, direction, étalement, vitesse min/max, gravité, taille min/max, durée]
+const AMBIENCE := [
+	[50, Color(0.75, 0.95, 0.45, 0.8), Vector2(0.3, -1), 70.0, 8.0, 24.0, Vector2(0, 14), 2.0, 4.0, 7.0],      # forêt : pollen et feuilles
+	[46, Color(0.85, 1.0, 0.7, 0.55), Vector2(1, -0.2), 100.0, 5.0, 16.0, Vector2(0, -2), 5.0, 11.0, 9.0],     # marais : brume
+	[40, Color(1, 1, 1, 0.8), Vector2(1, -0.15), 25.0, 60.0, 140.0, Vector2(0, 4), 2.0, 4.0, 6.0],            # collines : graines au vent
+	[70, Color(0.9, 0.8, 0.6, 0.55), Vector2(0, -1), 180.0, 4.0, 14.0, Vector2(0, 2), 1.5, 3.0, 8.0],          # mine : poussière
+	[56, Color(0.75, 0.5, 1.0, 0.8), Vector2(0, -1), 80.0, 10.0, 30.0, Vector2(0, -6), 2.5, 5.0, 7.0],        # pont : esprits
+	[80, Color(1.0, 0.85, 0.55, 0.7), Vector2(1, 0.1), 15.0, 120.0, 260.0, Vector2(0, 6), 1.5, 3.0, 5.0],     # désert : sable
+	[110, Color(1, 1, 1, 0.95), Vector2(0.25, 1), 30.0, 25.0, 60.0, Vector2(0, 8), 2.5, 5.0, 8.0],            # glace : neige
+	[70, Color(1.0, 0.55, 0.2, 0.95), Vector2(0, -1), 40.0, 30.0, 70.0, Vector2(0, -14), 2.0, 4.5, 5.0],      # volcan : braises
+	[40, Color(0.15, 0.1, 0.25, 0.8), Vector2(-1, 0.1), 20.0, 90.0, 170.0, Vector2(0, 0), 4.0, 7.0, 6.0],     # corbeaux : plumes noires
+	[60, Color(1.0, 0.45, 0.35, 0.8), Vector2(0, -1), 60.0, 10.0, 34.0, Vector2(0, -10), 1.5, 3.5, 6.0],      # château : étincelles
+]
+
+
 func _build_ambient() -> void:
 	ambient = CPUParticles2D.new()
-	ambient.position = Vector2(px, 330)
-	ambient.amount = 60
-	ambient.lifetime = 7.0
-	ambient.preprocess = 7.0
+	ambient.position = Vector2(px, 300)
+	var a: Array = AMBIENCE[mini(idx, AMBIENCE.size() - 1)]
+	var scale_n := 0.55 if Game.touch.enabled else 1.0
+	ambient.amount = int(float(a[0]) * scale_n)
+	ambient.lifetime = float(a[9])
+	ambient.preprocess = float(a[9])
 	ambient.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	ambient.emission_rect_extents = Vector2(520, 150)
-	ambient.direction = Vector2(0, -1)
-	ambient.spread = 90.0
-	ambient.gravity = Vector2.ZERO
-	ambient.initial_velocity_min = 6.0
-	ambient.initial_velocity_max = 18.0
-	ambient.scale_amount_min = 2.0
-	ambient.scale_amount_max = 4.0
-	ambient.color = Color(1.0, 0.95, 0.55, 0.85) if pal["night"] else Color(1, 1, 1, 0.5)
-	if idx == 7:
-		ambient.color = Color(1.0, 0.55, 0.2, 0.9)
-		ambient.initial_velocity_max = 40.0
+	ambient.emission_rect_extents = Vector2(540, 190)
+	ambient.direction = a[2]
+	ambient.spread = float(a[3])
+	ambient.gravity = a[6]
+	ambient.initial_velocity_min = float(a[4])
+	ambient.initial_velocity_max = float(a[5])
+	ambient.scale_amount_min = float(a[7])
+	ambient.scale_amount_max = float(a[8])
+	ambient.color = a[1]
 	ambient.z_index = 5
 	add_child(ambient)
 
@@ -627,6 +662,7 @@ func _hit_stop(dur: float = 0.06) -> void:
 
 
 func _exit_tree() -> void:
+	Game.touch.in_level = false
 	Game.save_game()
 	Engine.time_scale = 1.0
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
@@ -771,6 +807,16 @@ func _hurt(e: Ent, dmg: float, kb: float = 1.0) -> void:
 	if e.kind == "noble" and e.aux > 0.5:
 		_pop("Esquive", e.x, e.y - 130.0, Color("c8b0ff"), 20)
 		return
+	combo_n += 1
+	combo_t = 2.4
+	if combo_n > max_combo:
+		max_combo = combo_n
+	if combo_n % 10 == 0:
+		var bonus_g := combo_n / 2
+		Game.gold += bonus_g
+		gold_got += bonus_g
+		_pop("COMBO x%d  +%d or" % [combo_n, bonus_g], px, gy - 200.0 - jh, Color("ffd23f"), 26)
+		Game.sfx("win")
 	dmg = maxf(1.0, dmg / (1.0 + e.def / 40.0))
 	if e.kind == "dechu" and e.t1 > 0.0:
 		dmg = maxf(1.0, dmg * 0.5)
@@ -801,6 +847,7 @@ func _kill(e: Ent) -> void:
 	e.dead = true
 	kills += 1
 	xp_gain += e.xp
+	ghosts.append({"kind": e.kind, "x": e.x, "y": e.y, "face": e.face, "ang": e.ang, "t": 0.0})
 	var cpos := Vector2(e.x, e.y - 34.0)
 	var col := Color("b8f59a") if e.kind == "slime" else Color("e0e4f0")
 	_burst(cpos, col, 22, 340.0)
@@ -921,6 +968,7 @@ func _hit_hero(raw: float, from_x: float, fx: String = "") -> void:
 		return
 	hp -= dmg
 	inv = 0.9
+	combo_n = 0
 	_status(fx, raw)
 	hkb = signf(px - from_x) * 380.0
 	Game.sfx("no")
@@ -1032,7 +1080,8 @@ func _process(delta: float) -> void:
 	actors.queue_redraw()
 	hud.queue_redraw()
 	gear.queue_redraw()
-	cam.position = Vector2(px, 270)
+	cam_look = lerpf(cam_look, face * 70.0, 1.6 * delta)
+	cam.position = Vector2(px + cam_look, 270)
 	cam.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * Game.shake
 	light.position = Vector2(px, gy - 62.0 - jh)
 	ambient.position.x = px
@@ -1042,6 +1091,7 @@ func _process(delta: float) -> void:
 		toast.modulate.a = clampf(toast_t / 0.6, 0.0, 1.0)
 		if toast_t <= 0.0:
 			toast.visible = false
+	hint_label.visible = not Game.touch.enabled
 	hint_label.text = "%s%s%s%s : bouger  ·  %s : sauter  ·  %s : attaquer  ·  %s : parer  ·  %s : ramasser  ·  %s : carte" % [Game.key_label("left"), Game.key_label("right"), Game.key_label("up"), Game.key_label("down"), Game.key_label("jump"), Game.key_label("attack"), Game.key_label("parry"), Game.key_label("pick"), Game.key_label("back")]
 
 
@@ -1050,9 +1100,17 @@ func _update(delta: float) -> void:
 		_leave()
 		return
 	hp_show = move_toward(hp_show, hp, 90.0 * delta)
+	combo_t = maxf(0.0, combo_t - delta)
+	if combo_t <= 0.0:
+		combo_n = 0
+	intro_t = maxf(0.0, intro_t - delta)
+	for g in ghosts:
+		g["t"] = float(g["t"]) + delta
+	ghosts = ghosts.filter(func(g): return float(g["t"]) < 0.42)
 	inv = maxf(0.0, inv - delta)
 	go_t += delta
 	var alive_ctl := done == 0 and stun_t <= 0.0
+	Game.touch.in_level = done == 0
 	_update_status(delta)
 	var mv := 0.0
 	var mz := 0.0
@@ -1231,10 +1289,12 @@ func _update(delta: float) -> void:
 func _collect(dr: Drop) -> void:
 	if dr.kind == "gold":
 		Game.gold += dr.n
+		gold_got += dr.n
 		_pop("+%d or" % dr.n, px, gy - 150.0 - jh, Color("ffd23f"), 20)
 		Game.sfx("pop")
 	else:
 		Game.add_mat(dr.id, dr.n)
+		loot_log[dr.id] = int(loot_log.get(dr.id, 0)) + dr.n
 		var col := Bestiary.mat_col(dr.id)
 		_pop("+%d %s" % [dr.n, Bestiary.mat_name(dr.id)], px, gy - 150.0 - jh, col, 19)
 		Game.sfx("pop")
@@ -1271,6 +1331,12 @@ func _finish() -> void:
 	banner.visible = true
 	sub_banner.visible = true
 	var lines := "Monstres vaincus : %d   ·   XP gagnée : %d" % [kills, xp_gain]
+	lines += "\nMeilleur combo : x%d   ·   Or : +%d" % [max_combo, gold_got]
+	if not loot_log.is_empty():
+		var parts: Array = []
+		for k in loot_log:
+			parts.append("%d %s" % [loot_log[k], Bestiary.mat_name(str(k))])
+		lines += "\nButin : " + ", ".join(parts)
 	if gained > 0:
 		lines += "\n* Tu as gagné un point d'attribut ! (sur la carte)"
 	if idx == Data.LEVELS.size() - 1:
@@ -2238,6 +2304,20 @@ func _draw_actors() -> void:
 			3: _draw_proj(c, it[2] as Proj)
 			5: _draw_eproj(c, it[2] as EProj)
 			4: _draw_prop(c, it[2] as Prop)
+	for g in ghosts:
+		var gk := float(g["t"]) / 0.42
+		var ge := Ent.new()
+		ge.kind = str(g["kind"])
+		ge.x = float(g["x"])
+		ge.y = float(g["y"])
+		ge.face = float(g["face"])
+		ge.ang = float(g["ang"])
+		ge.flash = 1.0
+		ge.shown = 0.0
+		draw_k = 1.0 - gk * 0.85
+		_draw_enemy(c, ge)
+		draw_k = 1.0
+		c.draw_arc(Vector2(ge.x, ge.y - 40.0), 20.0 + gk * 60.0, 0.0, TAU, 24, Color(1, 1, 1, 1.0 - gk), 4.0 * (1.0 - gk) + 1.0)
 	for r in rings:
 		var rr := float(r["r"])
 		var a := clampf(1.0 - rr / float(r["max"]), 0.0, 1.0)
@@ -2278,7 +2358,7 @@ func _draw_hero(c: Node2D) -> void:
 
 
 func _draw_enemy(c: Node2D, e: Ent) -> void:
-	var ds := _depth_scale(e.y)
+	var ds := _depth_scale(e.y) * draw_k
 	var pos := Vector2(e.x, e.y)
 	var fl := e.flash > 0.0
 	var top := 70.0
@@ -2348,6 +2428,8 @@ func _draw_enemy(c: Node2D, e: Ent) -> void:
 		var bp := Vector2(e.x - w * 0.5, e.y - top - 10.0)
 		c.draw_rect(Rect2(bp - Vector2(2, 2), Vector2(w + 4, 12)), Gfx.INK)
 		c.draw_rect(Rect2(bp, Vector2(w * clampf(e.hp / e.maxhp, 0.0, 1.0), 8)), Color("ff4d4d"))
+		if Bestiary.CREATURES.has(e.kind) and Bestiary.CREATURES[e.kind]["cat"] != "commun":
+			Gfx.ctext(c, str(Bestiary.CREATURES[e.kind]["name"]), e.x, bp.y - 10.0, 13, Color("ffd9a0"))
 
 
 func _draw_drop(c: Node2D, dr: Drop) -> void:
@@ -2379,7 +2461,7 @@ func _draw_drop(c: Node2D, dr: Drop) -> void:
 	var near := absf(dr.x - px) < 60.0 and absf(dr.y - gy) < 40.0
 	if near:
 		var wn: String = Data.WEAPONS[dr.id]["name"]
-		Gfx.ctext(c, "[%s] %s" % [Game.key_label("pick"), wn], dr.x, dr.y - 98.0, 17, Data.RARITY_COL[rar])
+		Gfx.ctext(c, ("[%s] %s" % [Game.key_label("pick"), wn]) if not Game.touch.enabled else ("Prendre : %s" % wn), dr.x, dr.y - 98.0, 17, Data.RARITY_COL[rar])
 
 
 func _draw_zone(c: Node2D, z: Dictionary) -> void:
@@ -2437,6 +2519,15 @@ func _draw_proj(c: Node2D, p: Proj) -> void:
 
 func _draw_hud() -> void:
 	var c := hud
+	c.draw_texture_rect(vig_tex, Rect2(0, 0, 960, 540), false)
+	if hp < hpmax * 0.3 and done == 0:
+		var pulse := 0.5 + 0.5 * sin(t * 6.0)
+		c.draw_texture_rect(vig_tex, Rect2(0, 0, 960, 540), false, Color(1.0, 0.1, 0.1, 0.35 + 0.4 * pulse))
+	_draw_intro(c)
+	if combo_n >= 3:
+		var k := 1.0 + 0.25 * clampf(combo_t - 2.1, 0.0, 0.3) * 3.0
+		Gfx.ctext(c, "COMBO x%d" % combo_n, 840.0, 150.0, int(26.0 * k), Color("ffd23f") if combo_n < 10 else Color("ff8a3a"))
+		c.draw_rect(Rect2(780, 166, 120.0 * clampf(combo_t / 2.4, 0.0, 1.0), 5), Color("ffd23f"))
 	# barres de vie et d'XP à côté du portrait
 	var lv := Game.hero_level()
 	var ratio := clampf(hp_show / hpmax, 0.0, 1.0)
@@ -2498,6 +2589,26 @@ func _draw_hud() -> void:
 		if blink and px < L - 320.0:
 			Gfx.shape(c, PackedVector2Array([Vector2(868, 250), Vector2(900, 250), Vector2(900, 232), Vector2(932, 262), Vector2(900, 292), Vector2(900, 274), Vector2(868, 274)]), Color("ffd23f"), 3.5)
 			Gfx.ctext(c, "AVANCE", 900.0, 312.0, 16)
+
+
+func _draw_intro(c: Control) -> void:
+	if intro_t <= 0.0:
+		return
+	var a := clampf(minf(intro_t, 4.2 - intro_t + 0.0) * 2.0, 0.0, 1.0)
+	var slide := (1.0 - clampf((4.2 - intro_t) * 3.0, 0.0, 1.0)) * 120.0
+	var y := 196.0 - slide
+	Gfx.rect(c, Rect2(180, y - 36, 600, 118), 16.0, Color(0.08, 0.06, 0.14, 0.78 * a), 4.0)
+	Gfx.ctext(c, "Niveau %d" % (idx + 1), 480.0, y - 12.0, 18, Color(1, 1, 1, a))
+	Gfx.ctext(c, str(pal["name"]), 480.0, y + 18.0, 32, Color(1.0, 0.82, 0.25, a))
+	var names: Array = []
+	for ent in Bestiary.SPAWN[mini(idx, Bestiary.SPAWN.size() - 1)]:
+		var kd: String = ent[0]
+		var nm: String = str(_kind_info(kd)["name"])
+		if not names.has(nm) and names.size() < 5:
+			names.append(nm)
+	if pal["boss"] != "":
+		names.append("Boss : " + str(_kind_info(str(pal["boss"]))["name"]))
+	Gfx.ctext(c, "Menaces : " + ", ".join(names), 480.0, y + 56.0, 15, Color(0.85, 0.9, 1.0, a))
 
 
 func _draw_gear() -> void:

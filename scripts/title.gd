@@ -126,7 +126,8 @@ func _draw_anim() -> void:
 	var rib := PackedVector2Array([Vector2(280, 202), Vector2(680, 202), Vector2(704, 224), Vector2(680, 246), Vector2(280, 246), Vector2(256, 224)])
 	Gfx.shape(c, rib, Color("e63946"), 5.0)
 	Gfx.ctext(c, "Sauve la princesse !", 480.0, 224.0, 26)
-	Gfx.ctext(c, "%s : jouer" % Game.key_label("confirm"), 480.0, 410.0, 15, Color.WHITE, 4)
+	if not Game.touch.enabled:
+		Gfx.ctext(c, "%s : jouer" % Game.key_label("confirm"), 480.0, 410.0, 15, Color.WHITE, 4)
 
 
 func _bounce(s: String, cx: float, y: float, size: int, off: float, col: Color) -> void:
