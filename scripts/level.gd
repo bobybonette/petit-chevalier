@@ -736,6 +736,9 @@ func _ring(x: float, y: float, r: float, col: Color) -> void:
 	rings.append({"x": x, "y": y, "r": 10.0, "max": r, "col": col})
 
 
+const ACTOR_K := 0.8
+
+
 func _depth_scale(y: float) -> float:
 	return 0.78 + 0.34 * clampf((y - GY_MIN) / (GY_MAX - GY_MIN), 0.0, 1.0)
 
@@ -1391,7 +1394,7 @@ func _draw_cast(c: Node2D, layer: int) -> void:
 	if cast_t < 0.0:
 		return
 	var T := cast_t
-	var ds := _depth_scale(gy)
+	var ds := _depth_scale(gy) * ACTOR_K
 	match cast_cls:
 		"guerrier": _fx_spin(c, layer, T, ds)
 		"mage": _fx_nova(c, layer, T, ds)
@@ -3037,7 +3040,7 @@ func _draw_prop(c: Node2D, pr: Prop) -> void:
 
 
 func _draw_hero(c: Node2D) -> void:
-	var ds := _depth_scale(gy)
+	var ds := _depth_scale(gy) * ACTOR_K
 	var sh := clampf(1.0 - jh / 260.0, 0.35, 1.0) * ds
 	c.draw_colored_polygon(Gfx.ellipse_pts(Vector2(px, gy), 30.0 * sh, 7.0 * sh), Color(0, 0, 0, 0.28))
 	if inv > 0.0 and int(t * 18.0) % 2 == 0:
@@ -3070,7 +3073,7 @@ func _draw_hero(c: Node2D) -> void:
 
 
 func _draw_enemy(c: Node2D, e: Ent) -> void:
-	var ds := _depth_scale(e.y) * draw_k
+	var ds := _depth_scale(e.y) * ACTOR_K * draw_k
 	var pos := Vector2(e.x, e.y)
 	var fl := e.flash > 0.0
 	var top := 70.0
