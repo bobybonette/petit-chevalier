@@ -5,7 +5,7 @@ const SAVE_PATH := "user://petit_chevalier.cfg"
 const RATE := 22050
 const DEFAULT_KEYS := {
 	"left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN, "jump": KEY_SPACE,
-	"attack": KEY_X, "parry": KEY_C, "potion": KEY_Q, "pick": KEY_E, "confirm": KEY_ENTER, "back": KEY_ESCAPE,
+	"attack": KEY_X, "parry": KEY_C, "potion": KEY_Q, "special": KEY_R, "pick": KEY_E, "confirm": KEY_ENTER, "back": KEY_ESCAPE,
 }
 
 var master := 0.8

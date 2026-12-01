@@ -223,8 +223,14 @@ func _draw_back() -> void:
 	var c := back_layer
 	var pal: Dictionary = Data.LEVELS[0]
 	Gfx.sky(c, Rect2(0, 0, 960, 540), pal["sky"][0], pal["sky"][1])
-	for mt in [[170, 215, 0.8], [420, 215, 0.6], [610, 215, 0.9], [900, 215, 0.7]]:
+	for mt in [[170, 215, 0.8], [420, 215, 0.6], [610, 215, 0.9]]:
 		Gfx.mountain(c, float(mt[0]), float(mt[1]), float(mt[2]))
+	# montagne du château (plateau rocheux sur lequel il est bâti)
+	var rock := PackedVector2Array([Vector2(745, 235), Vector2(790, 190), Vector2(835, 158), Vector2(848, 150), Vector2(915, 150), Vector2(930, 158), Vector2(960, 185), Vector2(960, 235)])
+	Gfx.shape(c, rock, Color("8d86a8"), 5.0)
+	Gfx.shape(c, PackedVector2Array([Vector2(848, 150), Vector2(915, 150), Vector2(930, 158), Vector2(900, 170), Vector2(870, 164), Vector2(838, 168)]), Color("6f6a8c"), 3.0)
+	for rk in [[780, 214], [830, 200], [940, 205], [895, 192]]:
+		c.draw_line(Vector2(float(rk[0]), float(rk[1])), Vector2(float(rk[0]) + 14.0, float(rk[1]) - 16.0), Color(0.17, 0.1, 0.2, 0.35), 3.0)
 	Gfx.hills(c, 0, 960, 205, 12, Color("a9e58a"), 2, 1.0, 545)
 	Gfx.hills(c, 0, 960, 262, 16, Color("8fd46d"), 1, 4.0, 545)
 	# lac
@@ -257,7 +263,7 @@ func _draw_anim() -> void:
 	Gfx.sun(c, Vector2(110, 70), 34.0, t)
 	for d in [[40.0, 90.0, 1.0, 7.0], [380.0, 60.0, 0.8, 5.0], [700.0, 120.0, 1.1, 6.0]]:
 		Gfx.cloud(c, Vector2(fposmod(float(d[0]) + t * float(d[3]), 1200.0) - 160.0, float(d[1])), float(d[2]))
-	Gfx.castle(c, Vector2(880, 120), 0.36, t, true, true)
+	Gfx.castle(c, Vector2(881, 154), 0.36, t, true, true)
 	Gfx.armory(c, HOUSE_POS, 0.75, t, armory_hover)
 	# portions verrouillées du chemin
 	if Game.unlocked < Data.LEVELS.size():

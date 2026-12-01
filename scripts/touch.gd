@@ -8,6 +8,7 @@ const BTN := {
 	"jump": {"c": Vector2(724, 462), "r": 42.0, "col": Color("3d85f5"), "label": "Saut"},
 	"parry": {"c": Vector2(900, 312), "r": 40.0, "col": Color("f2a93b"), "label": "Parer"},
 	"pick": {"c": Vector2(780, 346), "r": 34.0, "col": Color("3fae49"), "label": "Prendre"},
+	"special": {"c": Vector2(688, 372), "r": 36.0, "col": Color("8a4fe0"), "label": "Spécial"},
 	"potion": {"c": Vector2(632, 480), "r": 30.0, "col": Color("c2428a"), "label": "Potion"},
 }
 const STICK_R := 66.0
@@ -23,6 +24,7 @@ var held := {}          # bouton -> index du doigt
 var rep_t := 0.0
 var repress := false
 var fs_flash := 0.0
+var spec_ratio := 0.0
 
 
 func _ready() -> void:
@@ -190,6 +192,8 @@ func _draw_ui() -> void:
 		var r: float = d["r"]
 		var on := held.has(b)
 		var col: Color = d["col"]
+		if b == "special" and spec_ratio > 0.0:
+			col = Color("6a6a7a")
 		if b == "potion" and Game.mat_count("potion_mineure") + Game.mat_count("potion_soin") <= 0:
 			col = Color("6a6a7a")
 		c.draw_circle(cc + Vector2(0, 5), r + 2.0, Color(0, 0, 0, 0.3))
@@ -197,3 +201,5 @@ func _draw_ui() -> void:
 		c.draw_arc(cc, r, 0.0, TAU, 28, Gfx.INK, 4.0)
 		c.draw_circle(cc + Vector2(-r * 0.3, -r * 0.32), r * 0.22, Color(1, 1, 1, 0.35))
 		Gfx.ctext(c, str(d["label"]), cc.x, cc.y, 17 if r > 36.0 else 14)
+		if b == "special" and spec_ratio > 0.0:
+			c.draw_arc(cc, r + 5.0, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - spec_ratio), 24, Color("ffd23f"), 4.0)

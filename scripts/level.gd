@@ -65,6 +65,7 @@ class Proj extends RefCounted:
 	var c := "mage"
 	var dmg := 1.0
 	var col := Color.WHITE
+	var vy := 0.0
 
 
 class EProj extends RefCounted:
@@ -126,6 +127,18 @@ var hpmax := 100.0
 var hp_show := 100.0
 var inv := 0.0
 var potion_cd := 0.0
+var spec_cd := 0.0
+var spec_fx := 0.0
+var special_buf := false
+var click_buf := false
+var mouse_down := false
+var mouse_ms := -99999
+const SPEC := {
+	"guerrier": {"name": "Tourbillon", "cd": 8.0},
+	"mage": {"name": "Nova de feu", "cd": 9.0},
+	"archer": {"name": "Volée", "cd": 7.0},
+	"paladin": {"name": "Onde sacrée", "cd": 12.0},
+}
 var combo_n := 0
 var combo_t := 0.0
 var max_combo := 0
@@ -1049,6 +1062,10 @@ func _attack_hit() -> void:
 		pr.life = rng_w / absf(pr.vx)
 		pr.c = cls
 		pr.dmg = dmg
+		if not Game.touch.enabled and Time.get_ticks_msec() - mouse_ms < 2500:
+			var m := get_global_mouse_position()
+			var tt := maxf(absf(m.x - px), 140.0) / absf(pr.vx)
+			pr.vy = clampf((clampf(m.y + 40.0, GY_MIN, GY_MAX) - gy) / tt, -320.0, 320.0)
 		pr.col = W["col"]
 		projs.append(pr)
 		return
@@ -1059,6 +1076,61 @@ func _attack_hit() -> void:
 		var reach := rng_w + (30.0 if e.boss else 0.0)
 		if dx > -14.0 and dx < reach and absf(e.y - gy) < 34.0 and not (e.alt > 50.0 and jh < e.alt - 40.0):
 			_hurt(e, dmg)
+
+
+func _special() -> void:
+	var info: Dictionary = SPEC[cls]
+	spec_cd = float(info["cd"])
+	spec_fx = 0.5
+	var base: float = float(W["dmg"]) * (1.0 + Game.power() * 0.12)
+	Game.sfx("win")
+	Game.shake = 9.0
+	_pop(str(info["name"]) + " !", px, gy - 170.0 - jh, Color("ffd23f"), 24)
+	match cls:
+		"guerrier":
+			inv = maxf(inv, 0.5)
+			_ring(px, gy, 150.0, Color("ff9aa0"))
+			_burst(Vector2(px, gy - 50.0), Color("ffd0d0"), 26, 420.0, 100.0)
+			for e in enemies:
+				if not e.dead and absf(e.x - px) < 150.0 + (30.0 if e.boss else 0.0) and absf(e.y - gy) < 70.0:
+					e.vx = signf(e.x - px) * 380.0
+					_hurt(e, base * 1.6, 1.8)
+		"mage":
+			_ring(px, gy, 230.0, Color("a9ccff"))
+			_ring(px, gy, 150.0, Color("ffffff"))
+			_burst(Vector2(px, gy - 60.0), Color("6aa8ff"), 36, 500.0, 50.0)
+			for e in enemies:
+				if not e.dead and absf(e.x - px) < 230.0 and absf(e.y - gy) < 90.0:
+					_hurt(e, base * 2.0, 1.4)
+					if not e.boss:
+						e.stun = 0.9
+		"archer":
+			var rng_w: float = float(W["rng"])
+			for i in range(5):
+				var pr := Proj.new()
+				pr.x = px + face * 36.0
+				pr.y = clampf(gy + float(i - 2) * 24.0, GY_MIN, GY_MAX)
+				pr.h = 54.0 + jh
+				pr.vx = face * 920.0
+				pr.life = rng_w / 920.0
+				pr.c = "archer"
+				pr.dmg = base * 0.85
+				pr.col = W["col"]
+				projs.append(pr)
+		"paladin":
+			inv = maxf(inv, 0.8)
+			var amt := hpmax * 0.18
+			hp = minf(hpmax, hp + amt)
+			_pop("+%d" % int(amt), px, gy - 140.0 - jh, Color("7bff8a"), 24)
+			_ring(px, gy, 210.0, Color("ffd98a"))
+			_ring(px, gy, 120.0, Color("ffffff"))
+			_burst(Vector2(px, gy - 70.0), Color("ffe27a"), 30, 380.0, 200.0)
+			for e in enemies:
+				if not e.dead and absf(e.x - px) < 210.0 and absf(e.y - gy) < 90.0:
+					e.vx = signf(e.x - px) * 520.0
+					_hurt(e, base * 1.0, 2.2)
+					if not e.boss:
+						e.stun = 0.7
 
 
 func _hit_r(e: Ent) -> float:
@@ -1092,7 +1164,7 @@ func _process(delta: float) -> void:
 		if toast_t <= 0.0:
 			toast.visible = false
 	hint_label.visible = not Game.touch.enabled
-	hint_label.text = "%s%s%s%s : bouger  ·  %s : sauter  ·  %s : attaquer  ·  %s : parer  ·  %s : ramasser  ·  %s : carte" % [Game.key_label("left"), Game.key_label("right"), Game.key_label("up"), Game.key_label("down"), Game.key_label("jump"), Game.key_label("attack"), Game.key_label("parry"), Game.key_label("pick"), Game.key_label("back")]
+	hint_label.text = "%s%s%s%s : bouger  ·  %s : sauter  ·  clic gauche / %s : attaquer (vise à la souris)  ·  %s : parer  ·  %s / clic droit : spécial  ·  %s : ramasser  ·  %s : carte" % [Game.key_label("left"), Game.key_label("right"), Game.key_label("up"), Game.key_label("down"), Game.key_label("jump"), Game.key_label("attack"), Game.key_label("parry"), Game.key_label("special"), Game.key_label("pick"), Game.key_label("back")]
 
 
 func _update(delta: float) -> void:
@@ -1152,6 +1224,11 @@ func _update(delta: float) -> void:
 	gy = clampf(gy + mz * sp * 0.62 * delta, GY_MIN, GY_MAX)
 	if mv != 0.0 and not guard:
 		face = mv
+	var mouse_on := not Game.touch.enabled and Time.get_ticks_msec() - mouse_ms < 2500
+	if mouse_on and not guard and alive_ctl:
+		var aim_x := get_global_mouse_position().x
+		if absf(aim_x - px) > 16.0:
+			face = signf(aim_x - px)
 	px = clampf(px, lock_min, minf(lock_max, L - 50.0))
 	if (mv != 0.0 or mz != 0.0) and jh == 0.0 and alive_ctl:
 		dust_t -= delta
@@ -1177,7 +1254,16 @@ func _update(delta: float) -> void:
 		_burst(Vector2(px, gy - 2.0), Color(0.9, 0.85, 0.7, 0.8), 8, 150.0, -80.0)
 	# attaque
 	var swing_t: float = float(W["spd"]) * (1.0 - 0.025 * float(Game.stat_total("vitesse")))
-	if Game.pressed("attack") and atk == 0.0 and alive_ctl and not guard:
+	spec_cd = maxf(0.0, spec_cd - delta)
+	spec_fx = maxf(0.0, spec_fx - delta)
+	Game.touch.spec_ratio = spec_cd / float(SPEC[cls]["cd"])
+	var want_spec := Game.pressed("special") or special_buf
+	special_buf = false
+	if want_spec and alive_ctl and not guard and spec_cd <= 0.0:
+		_special()
+	var want_atk := Game.pressed("attack") or click_buf or (mouse_down and not Game.touch.enabled)
+	click_buf = false
+	if want_atk and atk == 0.0 and alive_ctl and not guard:
 		atk = 0.001
 		swung = false
 		Game.sfx("swing")
@@ -1191,6 +1277,7 @@ func _update(delta: float) -> void:
 	# projectiles
 	for p in projs:
 		p.x += p.vx * delta
+		p.y = clampf(p.y + p.vy * delta, GY_MIN, GY_MAX)
 		p.life -= delta
 		for e in enemies:
 			if not e.dead and absf(e.x - p.x) < _hit_r(e) and absf(e.y - p.y) < 34.0 and not (e.alt > 70.0 and p.h < e.alt * 0.5):
@@ -2124,6 +2211,24 @@ func _update_eprojs(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if not Game.touch.enabled and not Game.modal_open and done == 0:
+		if event is InputEventMouseMotion:
+			mouse_ms = Time.get_ticks_msec()
+		elif event is InputEventMouseButton:
+			var over_ui := false
+			var mp: Vector2 = get_viewport().get_mouse_position()
+			if mp.y < 120.0 and (mp.x < 230.0 or mp.x > 780.0):
+				over_ui = true
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				if event.pressed and not over_ui:
+					click_buf = true
+					mouse_down = true
+					mouse_ms = Time.get_ticks_msec()
+				elif not event.pressed:
+					mouse_down = false
+			elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				special_buf = true
+				mouse_ms = Time.get_ticks_msec()
 	# outil de test (éditeur seulement) : N fait apparaître la créature suivante du bestiaire
 	if OS.has_feature("editor") and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N:
 		var k: String = NEW_KINDS[dbg_i % NEW_KINDS.size()]
@@ -2524,6 +2629,12 @@ func _draw_hud() -> void:
 		var pulse := 0.5 + 0.5 * sin(t * 6.0)
 		c.draw_texture_rect(vig_tex, Rect2(0, 0, 960, 540), false, Color(1.0, 0.1, 0.1, 0.35 + 0.4 * pulse))
 	_draw_intro(c)
+	var sinfo: Dictionary = SPEC[cls]
+	var sr := 1.0 - spec_cd / float(sinfo["cd"])
+	var skey := "touche" if Game.touch.enabled else ("%s / clic droit" % Game.key_label("special"))
+	Gfx.text(c, "%s : %s" % [skey, str(sinfo["name"])] if sr >= 1.0 else str(sinfo["name"]), 148.0, 284.0, 14, Color("ffd23f") if sr >= 1.0 else Color("c9d0dc"))
+	c.draw_rect(Rect2(148, 292, 110, 7), Color(0, 0, 0, 0.5))
+	c.draw_rect(Rect2(148, 292, 110.0 * sr, 7), Color("ffd23f") if sr >= 1.0 else Color("8a4fe0"))
 	if combo_n >= 3:
 		var k := 1.0 + 0.25 * clampf(combo_t - 2.1, 0.0, 0.3) * 3.0
 		Gfx.ctext(c, "COMBO x%d" % combo_n, 840.0, 150.0, int(26.0 * k), Color("ffd23f") if combo_n < 10 else Color("ff8a3a"))

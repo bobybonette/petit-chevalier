@@ -59,7 +59,7 @@ const STORY: Array[String] = [
 # [id de l'action, libellé]
 const ACTIONS := [
 	["left", "Gauche"], ["right", "Droite"], ["up", "Haut"], ["down", "Bas"], ["jump", "Sauter"],
-	["attack", "Attaquer"], ["parry", "Parer"], ["potion", "Potion"], ["pick", "Ramasser"], ["confirm", "Valider"], ["back", "Retour / Pause"],
+	["attack", "Attaquer"], ["parry", "Parer"], ["potion", "Potion"], ["special", "Spécial"], ["pick", "Ramasser"], ["confirm", "Valider"], ["back", "Retour / Pause"],
 ]
 
 
