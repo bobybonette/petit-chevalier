@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: petit-chevalier
+    runtime: static
+    buildCommand: echo "export web déjà dans web/"
+    staticPublishPath: web
