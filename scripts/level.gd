@@ -66,6 +66,9 @@ class Proj extends RefCounted:
 	var dmg := 1.0
 	var col := Color.WHITE
 	var vy := 0.0
+	var trail := false
+	var pierce := 0
+	var hit: Array = []
 
 
 class EProj extends RefCounted:
@@ -128,6 +131,17 @@ var hp_show := 100.0
 var inv := 0.0
 var potion_cd := 0.0
 var spec_cd := 0.0
+var cast_t := -1.0
+var cast_dur := 0.0
+var cast_fx := 0.0
+var cast_x := 0.0
+var cast_y := 0.0
+var cast_cls := ""
+var cast_stage := 0
+var cast_hits: Array = []
+var flash_a := 0.0
+var flash_col := Color.WHITE
+var punch := 0.0
 var spec_fx := 0.0
 var special_buf := false
 var click_buf := false
@@ -956,7 +970,7 @@ func _drop_weapon(id: String, x: float, y: float) -> void:
 
 
 func _hit_hero(raw: float, from_x: float, fx: String = "") -> void:
-	if inv > 0.0 or done != 0:
+	if inv > 0.0 or done != 0 or (cast_t >= 0.0 and cast_t < cast_dur):
 		return
 	var dmg := maxf(1.0, round(raw * 10.0 / (10.0 + float(Game.stat_total("defense")))))
 	if guard and jh < 30.0 and (from_x - px) * face > -10.0:
@@ -1078,59 +1092,473 @@ func _attack_hit() -> void:
 			_hurt(e, dmg)
 
 
+func _sm(x: float) -> float:
+	x = clampf(x, 0.0, 1.0)
+	return x * x * (3.0 - 2.0 * x)
+
+
+func _eo(x: float) -> float:
+	x = clampf(x, 0.0, 1.0)
+	return 1.0 - pow(1.0 - x, 3.0)
+
+
 func _special() -> void:
 	var info: Dictionary = SPEC[cls]
 	spec_cd = float(info["cd"])
-	spec_fx = 0.5
-	var base: float = float(W["dmg"]) * (1.0 + Game.power() * 0.12)
-	Game.sfx("win")
-	Game.shake = 9.0
-	_pop(str(info["name"]) + " !", px, gy - 170.0 - jh, Color("ffd23f"), 24)
-	match cls:
+	cast_cls = cls
+	cast_t = 0.0
+	cast_x = px
+	cast_y = gy
+	cast_hits = []
+	cast_stage = 0
+	var durs := {"guerrier": [0.7, 1.0], "mage": [0.8, 1.6], "archer": [0.62, 1.0], "paladin": [0.95, 1.75]}
+	cast_dur = float(durs[cls][0])
+	cast_fx = float(durs[cls][1])
+	atk = 0.0
+	guard = false
+	hkb = 0.0
+	Game.sfx("swing")
+	_pop(str(info["name"]) + " !", px, gy - 190.0 - jh, Color("ffd23f"), 26)
+
+
+func _base_dmg() -> float:
+	return float(W["dmg"]) * (1.0 + Game.power() * 0.12)
+
+
+func _flash(col: Color, a: float) -> void:
+	flash_col = col
+	flash_a = a
+
+
+func _cast_step(delta: float) -> void:
+	var T := cast_t
+	match cast_cls:
 		"guerrier":
-			inv = maxf(inv, 0.5)
-			_ring(px, gy, 150.0, Color("ff9aa0"))
-			_burst(Vector2(px, gy - 50.0), Color("ffd0d0"), 26, 420.0, 100.0)
-			for e in enemies:
-				if not e.dead and absf(e.x - px) < 150.0 + (30.0 if e.boss else 0.0) and absf(e.y - gy) < 70.0:
-					e.vx = signf(e.x - px) * 380.0
-					_hurt(e, base * 1.6, 1.8)
+			var hit_at := [0.15, 0.32, 0.5]
+			while cast_stage < 3 and T >= float(hit_at[cast_stage]):
+				_spin_hit(cast_stage == 2)
+				cast_stage += 1
+			if T < 0.66 and randf() < delta * 36.0:
+				_burst(Vector2(px + randf_range(-90.0, 90.0), gy - 2.0), Color(0.93, 0.85, 0.65, 0.8), 2, 100.0, -20.0)
 		"mage":
-			_ring(px, gy, 230.0, Color("a9ccff"))
-			_ring(px, gy, 150.0, Color("ffffff"))
-			_burst(Vector2(px, gy - 60.0), Color("6aa8ff"), 36, 500.0, 50.0)
-			for e in enemies:
-				if not e.dead and absf(e.x - px) < 230.0 and absf(e.y - gy) < 90.0:
-					_hurt(e, base * 2.0, 1.4)
-					if not e.boss:
-						e.stun = 0.9
+			if T < 0.5 and randf() < delta * 20.0:
+				_burst(Vector2(px + randf_range(-110.0, 110.0), gy - 4.0), Color(0.6, 0.85, 1.0, 0.9), 1, 40.0, -240.0)
+			if cast_stage == 0 and T >= 0.5:
+				cast_stage = 1
+				_release_nova()
 		"archer":
-			var rng_w: float = float(W["rng"])
-			for i in range(5):
-				var pr := Proj.new()
-				pr.x = px + face * 36.0
-				pr.y = clampf(gy + float(i - 2) * 24.0, GY_MIN, GY_MAX)
-				pr.h = 54.0 + jh
-				pr.vx = face * 920.0
-				pr.life = rng_w / 920.0
-				pr.c = "archer"
-				pr.dmg = base * 0.85
-				pr.col = W["col"]
-				projs.append(pr)
+			while cast_stage < 5 and T >= 0.3 + float(cast_stage) * 0.06:
+				_fire_volley(cast_stage)
+				cast_stage += 1
 		"paladin":
-			inv = maxf(inv, 0.8)
-			var amt := hpmax * 0.18
-			hp = minf(hpmax, hp + amt)
-			_pop("+%d" % int(amt), px, gy - 140.0 - jh, Color("7bff8a"), 24)
-			_ring(px, gy, 210.0, Color("ffd98a"))
-			_ring(px, gy, 120.0, Color("ffffff"))
-			_burst(Vector2(px, gy - 70.0), Color("ffe27a"), 30, 380.0, 200.0)
-			for e in enemies:
-				if not e.dead and absf(e.x - px) < 210.0 and absf(e.y - gy) < 90.0:
-					e.vx = signf(e.x - px) * 520.0
-					_hurt(e, base * 1.0, 2.2)
-					if not e.boss:
-						e.stun = 0.7
+			if T > 0.3 and T < 1.3 and randf() < delta * 24.0:
+				_burst(Vector2(px + randf_range(-70.0, 70.0), gy - 4.0), Color(1.0, 0.92, 0.5, 0.9), 1, 30.0, -300.0)
+			if cast_stage == 0 and T >= 0.5:
+				cast_stage = 1
+				_release_holy()
+
+
+func _spin_hit(final: bool) -> void:
+	var dmg := _base_dmg() * (1.15 if final else 0.7)
+	Game.sfx("swing")
+	Game.shake = 7.0 if not final else 12.0
+	_ring(px, gy, 150.0, Color("ffb070"))
+	var any := false
+	for e in enemies:
+		if not e.dead and absf(e.x - px) < 150.0 + (30.0 if e.boss else 0.0) and absf(e.y - gy) < 70.0:
+			any = true
+			if final:
+				e.vx = signf(e.x - px) * 420.0
+			_hurt(e, dmg, 2.0 if final else 0.5)
+			_burst(Vector2(e.x, e.y - 50.0), Color("ffd9a0"), 8, 360.0, 200.0)
+	if any:
+		_hit_stop(0.04)
+	if final:
+		_flash(Color(1.0, 0.8, 0.5), 0.25)
+		punch = 1.0
+
+
+func _release_nova() -> void:
+	var base := _base_dmg()
+	Game.sfx("win")
+	Game.shake = 18.0
+	punch = 1.0
+	_flash(Color(0.85, 0.93, 1.0), 0.4)
+	_hit_stop(0.08)
+	_burst(Vector2(px, gy - 60.0), Color("ffb347"), 46, 640.0, 120.0)
+	_burst(Vector2(px, gy - 60.0), Color("fff2a8"), 24, 420.0, 40.0)
+	for e in enemies:
+		if not e.dead and absf(e.x - px) < 240.0 and absf(e.y - gy) < 95.0:
+			cast_hits.append(Vector2(e.x, e.y))
+			_hurt(e, base * 2.0, 1.4)
+			if not e.boss:
+				e.stun = 1.0
+
+
+func _fire_volley(i: int) -> void:
+	var rng_w: float = float(W["rng"])
+	var pr := Proj.new()
+	pr.x = px + face * 40.0
+	pr.y = clampf(gy + float(i - 2) * 6.0, GY_MIN, GY_MAX)
+	pr.h = 66.0 + jh
+	pr.vx = face * 960.0
+	pr.vy = float(i - 2) * 80.0
+	pr.life = rng_w / 960.0
+	pr.c = "archer"
+	pr.dmg = _base_dmg() * 0.9
+	pr.col = W["col"]
+	pr.trail = true
+	pr.pierce = 1
+	projs.append(pr)
+	Game.sfx("swing")
+	Game.shake = 3.0
+	_burst(Vector2(px + face * 40.0, gy - 70.0), Color("b8ff9a"), 5, 260.0, 60.0)
+	if i == 0:
+		_ring(px, gy, 110.0, Color("9aff7a"))
+
+
+func _release_holy() -> void:
+	Game.sfx("win")
+	Game.shake = 14.0
+	punch = 0.8
+	_flash(Color(1.0, 0.92, 0.55), 0.35)
+	_hit_stop(0.07)
+	var amt := hpmax * 0.18
+	hp = minf(hpmax, hp + amt)
+	_pop("+%d" % int(amt), px, gy - 150.0 - jh, Color("7bff8a"), 26)
+	_burst(Vector2(px, gy - 80.0), Color("ffe27a"), 40, 460.0, 160.0)
+	_burst(Vector2(px, gy - 80.0), Color("7bff8a"), 16, 220.0, -120.0)
+	var base := _base_dmg()
+	for e in enemies:
+		if not e.dead and absf(e.x - px) < 220.0 and absf(e.y - gy) < 95.0:
+			e.vx = signf(e.x - px) * 540.0
+			_hurt(e, base * 1.1, 2.2)
+			if not e.boss:
+				e.stun = 0.8
+
+
+func _cast_pose() -> Array:
+	var T := cast_t
+	var a := 0.0
+	var sqv := Vector2.ONE
+	var f := face
+	var l := 0.0
+	match cast_cls:
+		"guerrier":
+			var u := clampf(T / 0.62, 0.0, 1.0)
+			var ang := TAU * 3.0 * (1.0 - pow(1.0 - u, 2.0))
+			var cx := cos(ang)
+			sqv = Vector2(maxf(absf(cx), 0.3), 1.0)
+			f = face * (1.0 if cx >= 0.0 else -1.0)
+			a = 0.5 if T < 0.66 else 0.0
+			l = 14.0 * sin(PI * u)
+		"mage":
+			l = 30.0 * _sm(T / 0.45)
+			if T > 0.62:
+				l *= clampf(1.0 - (T - 0.62) / 0.23, 0.0, 1.0)
+			a = 0.1 if T < 0.5 else (0.45 if T < 0.75 else 0.0)
+		"archer":
+			a = 0.1 if T < 0.3 else (0.5 if T < 0.6 else 0.0)
+		"paladin":
+			l = 12.0 * _sm(T / 0.4)
+			if T > 0.55:
+				l *= clampf(1.0 - (T - 0.55) / 0.3, 0.0, 1.0)
+			a = 0.1 if T < 0.5 else (0.5 if T < 0.85 else 0.0)
+	return [a, sqv, f, l]
+
+
+# ---------------------------------------------------------------- effets visuels des capacités
+func _ell(c: Node2D, ctr: Vector2, rx: float, ry: float, col: Color, w: float, a0: float = 0.0, a1: float = TAU, n: int = 36) -> void:
+	var pts := PackedVector2Array()
+	for i in range(n + 1):
+		var a := a0 + (a1 - a0) * float(i) / float(n)
+		pts.append(ctr + Vector2(cos(a) * rx, sin(a) * ry))
+	c.draw_polyline(pts, col, w, true)
+
+
+func _star4(c: Node2D, p: Vector2, r: float, col: Color, ysq: float = 1.0, rot: float = 0.0) -> void:
+	var raw := [Vector2(0, -r), Vector2(r * 0.22, -r * 0.22), Vector2(r, 0), Vector2(r * 0.22, r * 0.22), Vector2(0, r), Vector2(-r * 0.22, r * 0.22), Vector2(-r, 0), Vector2(-r * 0.22, -r * 0.22)]
+	var pts := PackedVector2Array()
+	for v in raw:
+		var q: Vector2 = (v as Vector2).rotated(rot)
+		pts.append(p + Vector2(q.x, q.y * ysq))
+	c.draw_colored_polygon(pts, col)
+
+
+func _glow(c: Node2D, p: Vector2, r: float, col: Color) -> void:
+	for i in range(5):
+		c.draw_circle(p, r * (1.0 - float(i) * 0.18), Color(col, col.a * 0.22))
+
+
+func _feather(c: Node2D, base: Vector2, dir: Vector2, L: float, W2: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	var ang := dir.angle()
+	for i in range(14):
+		var a := TAU * float(i) / 14.0
+		var v := Vector2((cos(a) * 0.5 + 0.5) * L, sin(a) * W2 * (1.0 - 0.35 * (cos(a) * 0.5 + 0.5)))
+		pts.append(base + v.rotated(ang))
+	c.draw_colored_polygon(pts, col)
+	c.draw_polyline(pts + PackedVector2Array([pts[0]]), Color(0.45, 0.4, 0.3, col.a), 2.0, true)
+
+
+func _draw_cast(c: Node2D, layer: int) -> void:
+	if cast_t < 0.0:
+		return
+	var T := cast_t
+	var ds := _depth_scale(gy)
+	match cast_cls:
+		"guerrier": _fx_spin(c, layer, T, ds)
+		"mage": _fx_nova(c, layer, T, ds)
+		"archer": _fx_volley(c, layer, T, ds)
+		"paladin": _fx_holy(c, layer, T, ds)
+
+
+func _fx_spin(c: Node2D, layer: int, T: float, ds: float) -> void:
+	var lift: float = _cast_pose()[3]
+	var B := Vector2(px, gy - 58.0 * ds - lift)
+	var u := clampf(T / 0.62, 0.0, 1.0)
+	var ang := TAU * 3.0 * (1.0 - pow(1.0 - u, 2.0))
+	var fade := 1.0 if T < 0.62 else maxf(0.0, 1.0 - (T - 0.62) / 0.22)
+	if fade > 0.0:
+		for k in range(2):
+			var head := ang + float(k) * PI
+			var n := 20
+			var prev := B + Vector2(cos(head) * 112.0 * ds, sin(head) * 36.0 * ds)
+			for i in range(1, n + 1):
+				var f := float(i) / float(n)
+				var a := head - 2.1 * f
+				var p2 := B + Vector2(cos(a) * 112.0 * ds, sin(a) * 36.0 * ds)
+				var front := sin(a) > 0.0
+				if (layer == 1) == front:
+					var al := pow(1.0 - f, 1.6) * fade
+					c.draw_line(prev, p2, Color(1.0, 0.45, 0.12, al * 0.6), (46.0 * (1.0 - f) + 8.0) * ds, true)
+					c.draw_line(prev, p2, Color(1.0, 0.8, 0.35, al * 0.9), (30.0 * (1.0 - f) + 4.0) * ds, true)
+					c.draw_line(prev, p2, Color(1.0, 1.0, 0.92, al), (15.0 * (1.0 - f) + 2.0) * ds, true)
+				prev = p2
+			if layer == 1:
+				var tip := B + Vector2(cos(head) * 112.0 * ds, sin(head) * 36.0 * ds)
+				_star4(c, tip, 26.0 * fade, Color(1, 1, 0.9, fade), 1.0, head * 2.0)
+	if layer == 0:
+		if fade > 0.0:
+			c.draw_colored_polygon(Gfx.ellipse_pts(B, 118.0 * ds, 40.0 * ds, 30), Color(1.0, 0.6, 0.2, 0.2 * fade))
+		var gc := Vector2(px, gy)
+		if fade > 0.0:
+			for j in range(3):
+				var a0 := ang * 0.6 + float(j) * TAU / 3.0
+				_ell(c, gc, (84.0 + 14.0 * float(j)) * ds, (24.0 + 4.0 * float(j)) * ds, Color(0.95, 0.85, 0.6, 0.5 * fade), 5.0, a0, a0 + 1.3, 10)
+		var tr := (T - 0.5) / 0.5
+		if tr > 0.0 and tr < 1.0:
+			var r := 175.0 * _eo(tr) * ds
+			var gc2 := Vector2(cast_x, cast_y)
+			_ell(c, gc2, r, r * 0.3, Color(1.0, 0.6, 0.25, 1.0 - tr), 14.0 * (1.0 - tr) + 2.0, 0.0, TAU, 40)
+			_ell(c, gc2, r, r * 0.3, Color(1.0, 1.0, 0.85, 1.0 - tr), 5.0 * (1.0 - tr) + 1.0, 0.0, TAU, 40)
+	else:
+		for ht in [0.15, 0.32, 0.5]:
+			var d := T - float(ht)
+			if d >= 0.0 and d < 0.14:
+				var k := d / 0.14
+				_star4(c, B, 90.0 * (1.0 - k * 0.4), Color(1.0, 0.95, 0.75, 1.0 - k), 0.8, ang)
+				for q in range(10):
+					var qa := float(q) * TAU / 10.0 + float(ht) * 9.0
+					var qd := Vector2(cos(qa), sin(qa) * 0.6)
+					c.draw_line(B + qd * (40.0 + k * 40.0), B + qd * (70.0 + k * 90.0), Color(1.0, 0.85, 0.5, 1.0 - k), 3.0, true)
+
+
+func _fx_nova(c: Node2D, layer: int, T: float, ds: float) -> void:
+	var C := Vector2(cast_x, cast_y)
+	var lift: float = _cast_pose()[3]
+	var O := Vector2(px + face * 26.0 * ds, gy - 100.0 * ds - lift)
+	var ca := _sm(T / 0.3) * (1.0 if T < 0.9 else clampf(1.0 - (T - 0.9) / 0.5, 0.0, 1.0))
+	if layer == 0 and ca > 0.0:
+		var R := 175.0 * ds * (0.6 + 0.4 * _sm(T / 0.35))
+		var rot := T * 2.2
+		c.draw_colored_polygon(Gfx.ellipse_pts(C, R, R * 0.32, 36), Color(0.3, 0.5, 1.0, 0.3 * ca))
+		_ell(c, C, R, R * 0.32, Color(0.4, 0.7, 1.0, ca * 0.5), 16.0)
+		_ell(c, C, R, R * 0.32, Color(0.75, 0.92, 1.0, ca), 6.0)
+		_ell(c, C, R * 0.82, R * 0.26, Color(0.9, 0.97, 1.0, ca * 0.9), 4.0)
+		var hpt: Array = []
+		for k in range(6):
+			var a := rot + float(k) * TAU / 6.0
+			hpt.append(C + Vector2(cos(a) * R * 0.82, sin(a) * R * 0.26))
+		for k in range(6):
+			c.draw_line(hpt[k], hpt[(k + 2) % 6], Color(0.8, 0.95, 1.0, ca), 4.5, true)
+		for k in range(10):
+			var a := -rot * 1.3 + float(k) * TAU / 10.0
+			_star4(c, C + Vector2(cos(a) * R * 0.92, sin(a) * R * 0.3), 11.0 * ds, Color(1, 1, 1, ca), 0.5)
+	if layer == 1 and T < 0.62:
+		if T < 0.5:
+			for i in range(18):
+				var ph := fposmod(T * 1.7 + float(i) * 0.0556, 1.0)
+				var a := float(i) * 2.4 + T * 5.0
+				var r := (1.0 - ph) * 150.0 * ds
+				var mp := O + Vector2(cos(a) * r, sin(a) * r * 0.6)
+				var mp2 := O + Vector2(cos(a - 0.3) * (r + 10.0), sin(a - 0.3) * (r + 10.0) * 0.6)
+				c.draw_line(mp2, mp, Color(0.6, 0.85, 1.0, ph * 0.7), 2.0 + 2.0 * ph, true)
+				c.draw_circle(mp, 2.0 + 3.0 * ph, Color(1, 1, 1, ph))
+			var u := T / 0.5
+			var orr := 4.0 + 22.0 * pow(u, 1.5)
+			_glow(c, O, orr * 1.8, Color(0.5, 0.75, 1.0, 0.8))
+			c.draw_circle(O, orr, Color(0.75, 0.9, 1.0))
+			c.draw_circle(O, orr * 0.55, Color.WHITE)
+			_star4(c, O, orr * 2.2, Color(1, 1, 1, 0.8 * u), 1.0, T * 4.0)
+		else:
+			var k := (T - 0.5) / 0.12
+			_glow(c, O, 40.0 + 80.0 * k, Color(1.0, 0.95, 0.8, 0.9 * (1.0 - k)))
+	if T >= 0.5:
+		var tr := T - 0.5
+		var k := clampf(tr / 0.42, 0.0, 1.0)
+		var r := 300.0 * _eo(k)
+		var al := clampf(1.0 - tr / 0.6, 0.0, 1.0)
+		if layer == 0 and al > 0.0:
+			c.draw_colored_polygon(Gfx.ellipse_pts(C + Vector2(0, -r * 0.1), r * 0.9, r * 0.5, 36), Color(1.0, 0.55, 0.15, 0.5 * al))
+			_ell(c, C, r, r * 0.32, Color(1.0, 0.45, 0.1, al * 0.7), 34.0 * (1.0 - k) + 6.0)
+			_ell(c, C, r, r * 0.32, Color(1.0, 0.85, 0.3, al), 18.0 * (1.0 - k) + 4.0)
+			_ell(c, C, r, r * 0.32, Color(1, 1, 1, al), 4.0 * (1.0 - k) + 1.5)
+		if layer == 1:
+			var pk := clampf(tr / 0.55, 0.0, 1.0)
+			if pk < 1.0:
+				var P0 := C + Vector2(0, -14)
+				var r1 := 30.0 + 290.0 * _eo(clampf(tr / 0.35, 0.0, 1.0))
+				for i in range(14):
+					var a := float(i) * TAU / 14.0 + 0.2
+					var dir := Vector2(cos(a), sin(a) * 0.55)
+					var perp := Vector2(-dir.y, dir.x).normalized() * 26.0 * (1.0 - pk)
+					var base := P0 + dir * 30.0
+					var tip := P0 + dir * r1
+					var col := Color(1.0, 0.55, 0.15, 0.85 * (1.0 - pk)) if i % 2 == 0 else Color(1.0, 0.9, 0.35, 0.85 * (1.0 - pk))
+					c.draw_colored_polygon(PackedVector2Array([base + perp, tip, base - perp]), col)
+				for i in range(20):
+					var a := float(i) * TAU / 20.0
+					var dir := Vector2(cos(a), sin(a) * 0.6)
+					c.draw_line(P0 + dir * (50.0 + 80.0 * k), P0 + dir * (90.0 + 250.0 * k), Color(1, 1, 1, 0.6 * (1.0 - pk)), 2.5, true)
+			for hp in cast_hits:
+				var kk := clampf(tr / 0.8, 0.0, 1.0)
+				if kk < 1.0:
+					var hh := 200.0 * sin(PI * pow(kk, 0.7))
+					var ww := 40.0 * (1.0 - kk * 0.5)
+					var wob := sin(t * 40.0) * 5.0
+					var hv: Vector2 = hp
+					for layer_i in range(3):
+						var sc := 1.0 - float(layer_i) * 0.3
+						var cols: Array = [Color(1.0, 0.45, 0.1, 0.8), Color(1.0, 0.8, 0.25, 0.9), Color(1.0, 1.0, 0.9, 0.95)]
+						var colf: Color = cols[layer_i]
+						c.draw_colored_polygon(PackedVector2Array([hv + Vector2(-ww * sc, 0), hv + Vector2(-ww * 0.6 * sc, -hh * 0.5 * sc), hv + Vector2(wob * sc, -hh * sc), hv + Vector2(ww * 0.6 * sc, -hh * 0.5 * sc), hv + Vector2(ww * sc, 0)]), colf)
+
+
+func _fx_volley(c: Node2D, layer: int, T: float, ds: float) -> void:
+	var Bp := Vector2(px + face * 34.0 * ds, gy - 78.0 * ds)
+	var C := Vector2(cast_x, cast_y)
+	var ca := _sm(T / 0.2) * (1.0 - _sm((T - 0.6) / 0.35))
+	if layer == 0 and ca > 0.0:
+		var R := 105.0 * ds
+		c.draw_colored_polygon(Gfx.ellipse_pts(C, R, R * 0.32, 28), Color(0.4, 1.0, 0.45, 0.26 * ca))
+		_ell(c, C, R, R * 0.32, Color(0.5, 1.0, 0.5, ca * 0.5), 12.0)
+		_ell(c, C, R, R * 0.32, Color(0.7, 1.0, 0.65, ca), 5.0)
+		_ell(c, C, R * 0.6, R * 0.19, Color(0.85, 1.0, 0.8, ca * 0.8), 2.5)
+		for k in range(3):
+			var a := T * 4.0 + float(k) * TAU / 3.0
+			_star4(c, C + Vector2(cos(a) * R, sin(a) * R * 0.32), 6.0, Color(1, 1, 1, ca), 0.6)
+	if layer == 1:
+		if T < 0.3:
+			var inn := clampf(T / 0.1, 0.0, 1.0)
+			for i in range(12):
+				var a := float(i) * 0.5236 + 0.2
+				var ph := fposmod(T * 3.4 + float(i) * 0.083, 1.0)
+				var r0 := (1.0 - ph) * 170.0 + 18.0
+				var dir := Vector2(cos(a), sin(a) * 0.8)
+				c.draw_line(Bp + dir * r0, Bp + dir * (r0 + 28.0), Color(0.7, 1.0, 0.6, ph * inn), 2.5, true)
+			_glow(c, Bp, 28.0 + 8.0 * sin(T * 40.0) + 50.0 * T, Color(0.6, 1.0, 0.5, 0.85))
+			_star4(c, Bp, 14.0 + 70.0 * T, Color(0.9, 1.0, 0.85, 0.9), 1.0, T * 6.0)
+		if T > 0.3 and T < 0.8:
+			var ck := (T - 0.3) / 0.5
+			for i in range(5):
+				var dv := Vector2(face * 960.0, float(i - 2) * 80.0).normalized()
+				var ln := 460.0 * _eo(ck * 1.4)
+				var st := Bp + dv * (40.0 + 300.0 * ck)
+				var en := Bp + dv * maxf(ln, 60.0)
+				if st.distance_to(Bp) < en.distance_to(Bp):
+					c.draw_line(st, en, Color(0.55, 1.0, 0.45, 0.35 * (1.0 - ck)), 14.0 * (1.0 - ck) + 3.0, true)
+					c.draw_line(st, en, Color(0.95, 1.0, 0.85, 0.8 * (1.0 - ck)), 4.0 * (1.0 - ck) + 1.0, true)
+		for i in range(5):
+			var ti := 0.3 + float(i) * 0.06
+			var d := T - ti
+			if d >= 0.0 and d < 0.2:
+				var k := d / 0.2
+				_star4(c, Bp + Vector2(face * 12.0, 0), 64.0 * (1.0 - k), Color(0.9, 1.0, 0.8, 1.0 - k), 0.55, 0.0)
+				c.draw_arc(Bp, 10.0 + 44.0 * k, 0.0, TAU, 20, Color(0.7, 1.0, 0.6, 1.0 - k), 3.0 * (1.0 - k) + 1.0, true)
+
+
+func _fx_holy(c: Node2D, layer: int, T: float, ds: float) -> void:
+	var C := Vector2(cast_x, cast_y)
+	var lift: float = _cast_pose()[3]
+	var ca := _sm(T / 0.3) * (1.0 if T < 1.1 else clampf(1.0 - (T - 1.1) / 0.5, 0.0, 1.0))
+	var beam := _sm((T - 0.25) / 0.25) * (1.0 - _sm((T - 0.9) / 0.35))
+	var wa := _sm((T - 0.35) / 0.25) * (1.0 - _sm((T - 1.1) / 0.3))
+	if layer == 0:
+		if ca > 0.0:
+			var R := 170.0 * ds * (0.6 + 0.4 * _sm(T / 0.35))
+			var rot := T * 1.4
+			c.draw_colored_polygon(Gfx.ellipse_pts(C, R, R * 0.32, 36), Color(1.0, 0.85, 0.3, 0.32 * ca))
+			_ell(c, C, R, R * 0.32, Color(1.0, 0.8, 0.3, ca * 0.5), 16.0)
+			_ell(c, C, R, R * 0.32, Color(1.0, 0.92, 0.55, ca), 6.0)
+			_ell(c, C, R * 0.78, R * 0.25, Color(1.0, 0.97, 0.75, ca * 0.8), 3.0)
+			c.draw_line(C + Vector2(-R * 0.78, 0), C + Vector2(R * 0.78, 0), Color(1.0, 0.95, 0.6, ca * 0.8), 3.0, true)
+			c.draw_line(C + Vector2(0, -R * 0.25), C + Vector2(0, R * 0.25), Color(1.0, 0.95, 0.6, ca * 0.8), 3.0, true)
+			for k in range(8):
+				var a := rot + float(k) * TAU / 8.0
+				var pp := C + Vector2(cos(a) * R * 0.9, sin(a) * R * 0.29)
+				c.draw_rect(Rect2(pp + Vector2(-2.5, -8), Vector2(5, 16)), Color(1, 1, 0.85, ca))
+				c.draw_rect(Rect2(pp + Vector2(-8, -2.5), Vector2(16, 5)), Color(1, 1, 0.85, ca))
+		if beam > 0.0:
+			var bw := 120.0 * ds * beam
+			var top := gy - 520.0
+			c.draw_rect(Rect2(px - bw * 0.5, top, bw, gy - top), Color(1.0, 0.9, 0.5, 0.3))
+			c.draw_rect(Rect2(px - bw * 0.32, top, bw * 0.64, gy - top), Color(1.0, 0.95, 0.65, 0.4))
+			c.draw_rect(Rect2(px - bw * 0.14, top, bw * 0.28, gy - top), Color(1, 1, 1, 0.8))
+			c.draw_colored_polygon(Gfx.ellipse_pts(Vector2(px, gy), bw * 0.9, bw * 0.28, 24), Color(1.0, 0.95, 0.6, 0.45))
+		if wa > 0.0:
+			var flap := 0.85 + 0.15 * sin(T * 9.0)
+			for side in [-1.0, 1.0]:
+				var sh := Vector2(px + float(side) * 8.0 * ds, gy - 100.0 * ds - lift)
+				for i in range(5):
+					var phi := -PI / 2.0 + float(side) * (0.4 + float(i) * 0.32 * flap)
+					var L := (140.0 - float(i) * 16.0) * ds * (0.5 + 0.5 * wa)
+					_feather(c, sh, Vector2(cos(phi), sin(phi)), L, 19.0 * ds, Color(1.0, 0.99, 0.95, 0.92 * wa))
+	else:
+		if T > 0.2:
+			var ha := _sm((T - 0.2) / 0.3) * (1.0 - _sm((T - 1.2) / 0.4))
+			var H := Vector2(px, gy - 152.0 * ds - lift)
+			_ell(c, H, 34.0 * ds, 11.0 * ds, Color(1.0, 0.85, 0.3, 0.55 * ha), 14.0)
+			_ell(c, H, 34.0 * ds, 11.0 * ds, Color(1.0, 0.97, 0.7, ha), 6.0)
+		if T > 0.25 and T < 1.45:
+			for i in range(22):
+				var ph := fposmod(T * 0.9 + float(i) * 0.045, 1.0)
+				var ox := sin(float(i) * 7.3) * 58.0 * ds + sin(T * 3.0 + float(i)) * 6.0
+				var p := Vector2(px + ox, gy - ph * 270.0 * ds)
+				_star4(c, p, (3.0 + 4.0 * sin(ph * PI)) * ds, Color(1.0, 0.95, 0.6, sin(ph * PI) * clampf(beam + 0.2, 0.0, 1.0)))
+		if T >= 0.5:
+			var tr := T - 0.5
+			var k := clampf(tr / 0.5, 0.0, 1.0)
+			var al := clampf(1.0 - tr / 0.7, 0.0, 1.0)
+			if al > 0.0:
+				for ri in range(2):
+					var r := (235.0 - float(ri) * 70.0) * _eo(clampf(tr / (0.5 + float(ri) * 0.1), 0.0, 1.0)) * ds
+					_ell(c, C, r, r * 0.3, Color(1.0, 0.88, 0.4, al * 0.55), 16.0 * (1.0 - k) + 3.0)
+					_ell(c, C, r, r * 0.3, Color(1, 1, 0.9, al), 5.0 * (1.0 - k) + 1.5)
+				var rr := 235.0 * _eo(k) * ds
+				for q in range(10):
+					var a := float(q) * TAU / 10.0 + tr * 0.8
+					var pp := C + Vector2(cos(a) * rr, sin(a) * rr * 0.3 - 8.0)
+					c.draw_rect(Rect2(pp + Vector2(-4, -15), Vector2(8, 30)), Color(1, 1, 0.85, al))
+					c.draw_rect(Rect2(pp + Vector2(-15, -4), Vector2(30, 8)), Color(1, 1, 0.85, al))
+			var hk := clampf(tr / 0.9, 0.0, 1.0)
+			if hk < 1.0:
+				for q in range(7):
+					var qa := float(q) * 0.9
+					var qp := Vector2(px + sin(qa * 3.0) * 38.0 * ds, gy - 30.0 * ds - hk * 150.0 * ds - float(q) * 5.0)
+					var gcol := Color(0.45, 1.0, 0.55, 1.0 - hk)
+					c.draw_rect(Rect2(qp + Vector2(-2.5, -8), Vector2(5, 16)), gcol)
+					c.draw_rect(Rect2(qp + Vector2(-8, -2.5), Vector2(16, 5)), gcol)
 
 
 func _hit_r(e: Ent) -> float:
@@ -1155,6 +1583,7 @@ func _process(delta: float) -> void:
 	cam_look = lerpf(cam_look, face * 70.0, 1.6 * delta)
 	cam.position = Vector2(px + cam_look, 270)
 	cam.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * Game.shake
+	cam.zoom = Vector2.ONE * (1.0 + 0.045 * _sm(punch))
 	light.position = Vector2(px, gy - 62.0 - jh)
 	ambient.position.x = px
 	cloud_layer.motion_offset.x -= delta * 6.0
@@ -1164,7 +1593,7 @@ func _process(delta: float) -> void:
 		if toast_t <= 0.0:
 			toast.visible = false
 	hint_label.visible = not Game.touch.enabled
-	hint_label.text = "%s%s%s%s : bouger  ·  %s : sauter  ·  clic gauche / %s : attaquer (vise à la souris)  ·  %s : parer  ·  %s / clic droit : spécial  ·  %s : ramasser  ·  %s : carte" % [Game.key_label("left"), Game.key_label("right"), Game.key_label("up"), Game.key_label("down"), Game.key_label("jump"), Game.key_label("attack"), Game.key_label("parry"), Game.key_label("special"), Game.key_label("pick"), Game.key_label("back")]
+	hint_label.text = "%s%s%s%s bouger · %s saut · clic gauche attaque · %s parer · clic droit / %s spécial · %s prendre · %s carte" % [Game.key_label("left"), Game.key_label("right"), Game.key_label("up"), Game.key_label("down"), Game.key_label("jump"), Game.key_label("parry"), Game.key_label("special"), Game.key_label("pick"), Game.key_label("back")]
 
 
 func _update(delta: float) -> void:
@@ -1181,7 +1610,18 @@ func _update(delta: float) -> void:
 	ghosts = ghosts.filter(func(g): return float(g["t"]) < 0.42)
 	inv = maxf(0.0, inv - delta)
 	go_t += delta
-	var alive_ctl := done == 0 and stun_t <= 0.0
+	var casting := cast_t >= 0.0 and cast_t < cast_dur
+	var alive_ctl := done == 0 and stun_t <= 0.0 and not casting
+	flash_a = maxf(0.0, flash_a - delta * 2.2)
+	punch = maxf(0.0, punch - delta * 3.2)
+	if cast_t >= 0.0:
+		if done != 0:
+			cast_t = -1.0
+		else:
+			cast_t += delta
+			_cast_step(delta)
+			if cast_t >= cast_fx:
+				cast_t = -1.0
 	Game.touch.in_level = done == 0
 	_update_status(delta)
 	var mv := 0.0
@@ -1259,7 +1699,7 @@ func _update(delta: float) -> void:
 	Game.touch.spec_ratio = spec_cd / float(SPEC[cls]["cd"])
 	var want_spec := Game.pressed("special") or special_buf
 	special_buf = false
-	if want_spec and alive_ctl and not guard and spec_cd <= 0.0:
+	if want_spec and alive_ctl and not guard and spec_cd <= 0.0 and jh == 0.0:
 		_special()
 	var want_atk := Game.pressed("attack") or click_buf or (mouse_down and not Game.touch.enabled)
 	click_buf = false
@@ -1281,9 +1721,17 @@ func _update(delta: float) -> void:
 		p.life -= delta
 		for e in enemies:
 			if not e.dead and absf(e.x - p.x) < _hit_r(e) and absf(e.y - p.y) < 34.0 and not (e.alt > 70.0 and p.h < e.alt * 0.5):
+				if p.hit.has(e):
+					continue
 				_hurt(e, p.dmg, 0.6)
-				p.life = 0.0
-				break
+				if p.pierce > 0:
+					p.pierce -= 1
+					p.hit.append(e)
+					p.dmg *= 0.8
+					_burst(Vector2(p.x, p.y - p.h), Color("b8ff9a"), 6, 200.0, 100.0)
+				else:
+					p.life = 0.0
+					break
 	_update_eprojs(delta)
 	var keep_p: Array[Proj] = []
 	for p in projs:
@@ -2401,6 +2849,7 @@ func _draw_actors() -> void:
 	for ep in eprojs:
 		items.append([ep.y + 0.5, 5, ep])
 	items.sort_custom(func(a: Array, b: Array): return float(a[0]) < float(b[0]))
+	_draw_cast(c, 0)
 	for it in items:
 		match int(it[1]):
 			0: _draw_hero(c)
@@ -2409,6 +2858,7 @@ func _draw_actors() -> void:
 			3: _draw_proj(c, it[2] as Proj)
 			5: _draw_eproj(c, it[2] as EProj)
 			4: _draw_prop(c, it[2] as Prop)
+	_draw_cast(c, 1)
 	for g in ghosts:
 		var gk := float(g["t"]) / 0.42
 		var ge := Ent.new()
@@ -2451,7 +2901,18 @@ func _draw_hero(c: Node2D) -> void:
 	if inv > 0.0 and int(t * 18.0) % 2 == 0:
 		return
 	var moving := (Game.held("left") or Game.held("right") or Game.held("up") or Game.held("down")) and done == 0 and not Game.modal_open
-	Gfx.knight(c, Vector2(px, gy - jh), 1.32 * ds, cls, t, face, moving and jh == 0.0, atk, sq, false, W, jh, clampf((inv - 0.5) / 0.4, 0.0, 1.0), guard_k)
+	var d_atk := atk
+	var d_sq := sq
+	var d_face := face
+	var lift := 0.0
+	if cast_t >= 0.0 and cast_t < cast_fx:
+		var cp := _cast_pose()
+		d_atk = float(cp[0])
+		var cs: Vector2 = cp[1]
+		d_sq = Vector2(sq.x * cs.x, sq.y * cs.y)
+		d_face = float(cp[2])
+		lift = float(cp[3])
+	Gfx.knight(c, Vector2(px, gy - jh - lift), 1.32 * ds, cls, t, d_face, moving and jh == 0.0, d_atk, d_sq, false, W, jh + lift, clampf((inv - 0.5) / 0.4, 0.0, 1.0), guard_k)
 	if parry_fx > 0.0:
 		var pk := 1.0 - parry_fx / 0.3
 		var fc := Vector2(px + face * 40.0 * ds, gy - jh - 72.0 * ds)
@@ -2617,6 +3078,12 @@ func _draw_proj(c: Node2D, p: Proj) -> void:
 		c.draw_circle(pos + Vector2(-3, -3), 4.0, Color("fff2a8"))
 	else:
 		var dir := signf(p.vx)
+		if p.trail:
+			for ti in range(9):
+				var f0 := float(ti) / 9.0
+				var f1 := float(ti + 1) / 9.0
+				c.draw_line(pos - Vector2(dir * 100.0 * f0, p.vy * 0.104 * f0), pos - Vector2(dir * 100.0 * f1, p.vy * 0.104 * f1), Color(0.65, 1.0, 0.5, (1.0 - f0) * 0.7), 9.0 * (1.0 - f0) + 2.0, true)
+			_glow(c, pos + Vector2(20 * dir, 0), 14.0, Color(0.7, 1.0, 0.6, 0.8))
 		Gfx.stroke(c, pos + Vector2(-18 * dir, 0), pos + Vector2(14 * dir, 0), 6.0, Gfx.INK)
 		c.draw_line(pos + Vector2(-18 * dir, 0), pos + Vector2(14 * dir, 0), Color("d9c7a0"), 3.0)
 		Gfx.shape(c, PackedVector2Array([pos + Vector2(12 * dir, -6), pos + Vector2(24 * dir, 0), pos + Vector2(12 * dir, 6)]), Color("cfd6e0"), 3.0)
@@ -2624,6 +3091,8 @@ func _draw_proj(c: Node2D, p: Proj) -> void:
 
 func _draw_hud() -> void:
 	var c := hud
+	if flash_a > 0.0:
+		c.draw_rect(Rect2(0, 0, 960, 540), Color(flash_col, minf(flash_a, 0.8)))
 	c.draw_texture_rect(vig_tex, Rect2(0, 0, 960, 540), false)
 	if hp < hpmax * 0.3 and done == 0:
 		var pulse := 0.5 + 0.5 * sin(t * 6.0)
