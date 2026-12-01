@@ -577,7 +577,9 @@ static func knight(ci: CanvasItem, pos: Vector2, s: float, cls: String, t: float
 	stroke(ci, el_f, hand, 7.0, Color("8f98ab") if cls == "guerrier" or cls == "paladin" else sleeve)
 	ci.draw_circle(el_f, 2.0, Color(1, 1, 1, 0.35))
 	# arme
-	if cls == "guerrier":
+	if wp.get("hide", false):
+		pass
+	elif cls == "guerrier":
 		var ang: float = (-1.3 + atk * 2.8) if atk > 0.0 else lerpf(-0.25 + sin(t * 3.0) * 0.04, 0.14, guard)
 		ci.draw_set_transform_matrix(Mt * Transform2D(ang, hand))
 		if wtier >= 3:

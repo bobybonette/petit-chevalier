@@ -67,6 +67,11 @@ class Proj extends RefCounted:
 	var col := Color.WHITE
 	var vy := 0.0
 	var trail := false
+	var boom := false
+	var ret := false
+	var out_t := 0.5
+	var age := 0.0
+	var stun := false
 	var pierce := 0
 	var hit: Array = []
 
@@ -131,6 +136,18 @@ var hp_show := 100.0
 var inv := 0.0
 var potion_cd := 0.0
 var spec_cd := 0.0
+var alt_mode := false
+var alt_cd := 0.0
+var alt_buf := false
+var alt2_t := -1.0
+var weapon_out := false
+var slashes: Array = []
+const ALT := {
+	"guerrier": {"name": "Lancer d'épée", "cd": 2.4, "swing": 0.85},
+	"paladin": {"name": "Lancer de masse", "cd": 3.2, "swing": 1.05},
+	"mage": {"name": "Coup de bâton", "cd": 0.55, "swing": 0.32},
+	"archer": {"name": "Coup de dague", "cd": 0.45, "swing": 0.28},
+}
 var cast_t := -1.0
 var cast_dur := 0.0
 var cast_fx := 0.0
@@ -1070,6 +1087,9 @@ func _attack_hit() -> void:
 		dmg *= 1.8
 		counter_t = 0.0
 		_pop("CONTRE !", px + face * 40.0, gy - 120.0 - jh, Color("ff9f43"), 24)
+	if alt_mode:
+		_alt_hit(dmg)
+		return
 	var rng_w: float = float(W["rng"])
 	if cls == "mage" or cls == "archer":
 		var pr := Proj.new()
@@ -1094,6 +1114,68 @@ func _attack_hit() -> void:
 		var reach := rng_w + (30.0 if e.boss else 0.0)
 		if dx > -14.0 and dx < reach and absf(e.y - gy) < 34.0 and not (e.alt > 50.0 and jh < e.alt - 40.0):
 			_hurt(e, dmg)
+
+
+func _alt_hit(dmg: float) -> void:
+	match cls:
+		"guerrier", "paladin":
+			var pr := Proj.new()
+			var is_g := cls == "guerrier"
+			pr.x = px + face * 30.0
+			pr.y = gy
+			pr.h = 56.0 + jh
+			pr.vx = face * (640.0 if is_g else 500.0)
+			pr.life = 3.5
+			pr.c = cls
+			pr.dmg = dmg * (1.7 if is_g else 1.9)
+			pr.col = W["col"]
+			pr.boom = true
+			pr.out_t = 0.46 if is_g else 0.42
+			pr.pierce = 99
+			pr.stun = not is_g
+			if not Game.touch.enabled and Time.get_ticks_msec() - mouse_ms < 2500:
+				var m := get_global_mouse_position()
+				pr.vy = clampf((clampf(m.y + 40.0, GY_MIN, GY_MAX) - gy) / pr.out_t, -260.0, 260.0)
+			projs.append(pr)
+			Game.shake = 4.0
+		"mage":
+			_alt_hit_melee(dmg * 0.95, 110.0, 280.0)
+		"archer":
+			_alt_hit_melee(dmg * 0.6, 95.0, 0.0)
+			alt2_t = 0.11
+
+
+func _alt_hit_melee(dmg: float, reach: float, knock: float) -> void:
+	var col := Color("9fd0ff") if cls == "mage" else Color("d9f7c0")
+	slashes.append({"x": px, "y": gy - jh, "face": face, "t": 0.0, "col": col, "r": reach})
+	var any := false
+	for e in enemies:
+		if e.dead:
+			continue
+		var dx := (e.x - px) * face
+		if dx > -20.0 and dx < reach + (30.0 if e.boss else 0.0) and absf(e.y - gy) < 42.0 and not (e.alt > 50.0 and jh < e.alt - 40.0):
+			any = true
+			_hurt(e, dmg, 1.1)
+			if knock > 0.0 and not e.boss:
+				e.vx = face * knock
+			_burst(Vector2(e.x, e.y - 50.0), col, 6, 300.0, 200.0)
+	if any:
+		_hit_stop(0.03)
+
+
+func _draw_slashes(c: Node2D) -> void:
+	for s in slashes:
+		var k := float(s["t"]) / 0.2
+		var fc: float = s["face"]
+		var ctr := Vector2(float(s["x"]) + fc * 10.0, float(s["y"]) - 62.0)
+		var rr: float = float(s["r"]) * (0.7 + 0.35 * _eo(k))
+		var col: Color = s["col"]
+		var pts := PackedVector2Array()
+		for i in range(13):
+			var a := -1.0 + 2.0 * float(i) / 12.0
+			pts.append(ctr + Vector2(cos(a) * rr * fc, sin(a) * rr * 0.75))
+		c.draw_polyline(pts, Color(col, 0.55 * (1.0 - k)), 22.0 * (1.0 - k) + 4.0, true)
+		c.draw_polyline(pts, Color(1, 1, 1, 0.95 * (1.0 - k)), 7.0 * (1.0 - k) + 1.5, true)
 
 
 func _sm(x: float) -> float:
@@ -1597,7 +1679,7 @@ func _process(delta: float) -> void:
 		if toast_t <= 0.0:
 			toast.visible = false
 	hint_label.visible = not Game.touch.enabled
-	hint_label.text = "%s%s%s%s bouger · %s saut · clic gauche attaque · %s parer · clic droit / %s spécial · %s prendre · %s carte" % [Game.key_label("left"), Game.key_label("right"), Game.key_label("up"), Game.key_label("down"), Game.key_label("jump"), Game.key_label("parry"), Game.key_label("special"), Game.key_label("pick"), Game.key_label("back")]
+	hint_label.text = "%s%s%s%s bouger · %s saut · clic g. attaque · %s parer · clic d./%s spécial · %s/Maj+clic alt." % [Game.key_label("left"), Game.key_label("right"), Game.key_label("up"), Game.key_label("down"), Game.key_label("jump"), Game.key_label("parry"), Game.key_label("special"), Game.key_label("alt")]
 
 
 func _update(delta: float) -> void:
@@ -1606,6 +1688,9 @@ func _update(delta: float) -> void:
 		return
 	hp_show = move_toward(hp_show, hp, 90.0 * delta)
 	combo_t = maxf(0.0, combo_t - delta)
+	for sl in slashes:
+		sl["t"] = float(sl["t"]) + delta
+	slashes = slashes.filter(func(sl): return float(sl["t"]) < 0.2)
 	if combo_t <= 0.0:
 		combo_n = 0
 	intro_t = maxf(0.0, intro_t - delta)
@@ -1707,19 +1792,53 @@ func _update(delta: float) -> void:
 		_special()
 	var want_atk := Game.pressed("attack") or click_buf or (mouse_down and not Game.touch.enabled)
 	click_buf = false
-	if want_atk and atk == 0.0 and alive_ctl and not guard:
+	var want_alt := Game.pressed("alt") or alt_buf
+	alt_buf = false
+	alt_cd = maxf(0.0, alt_cd - delta)
+	weapon_out = projs.any(func(pp): return pp.boom)
+	var thrower := cls == "guerrier" or cls == "paladin"
+	if want_alt and atk == 0.0 and alive_ctl and not guard and alt_cd <= 0.0 and not (thrower and weapon_out):
 		atk = 0.001
 		swung = false
+		alt_mode = true
+		alt_cd = float(ALT[cls]["cd"])
 		Game.sfx("swing")
+	elif want_atk and atk == 0.0 and alive_ctl and not guard and not (thrower and weapon_out):
+		atk = 0.001
+		swung = false
+		alt_mode = false
+		Game.sfx("swing")
+	if alt2_t >= 0.0:
+		alt2_t -= delta
+		if alt2_t < 0.0:
+			_alt_hit_melee(_base_dmg() * 0.6, 95.0, 0.0)
 	if atk > 0.0:
+		if alt_mode:
+			swing_t = float(ALT[cls]["swing"])
 		atk += delta / swing_t
 		if not swung and atk > 0.45:
 			swung = true
 			_attack_hit()
 		if atk >= 1.0:
 			atk = 0.0
+			alt_mode = false
 	# projectiles
 	for p in projs:
+		if p.boom:
+			p.age += delta
+			if not p.ret and p.age >= p.out_t:
+				p.ret = true
+				p.hit.clear()
+				p.vy = 0.0
+				Game.sfx("swing")
+			if p.ret:
+				var dxp := px - p.x
+				p.vx = signf(dxp) * 780.0
+				p.y = move_toward(p.y, gy, 500.0 * delta)
+				if absf(dxp) < 36.0:
+					p.life = 0.0
+					Game.sfx("pop")
+					_burst(Vector2(px, gy - 70.0), Color(p.col, 0.9), 8, 200.0, 100.0)
 		p.x += p.vx * delta
 		p.y = clampf(p.y + p.vy * delta, GY_MIN, GY_MAX)
 		p.life -= delta
@@ -1727,11 +1846,16 @@ func _update(delta: float) -> void:
 			if not e.dead and absf(e.x - p.x) < _hit_r(e) and absf(e.y - p.y) < 34.0 and not (e.alt > 70.0 and p.h < e.alt * 0.5):
 				if p.hit.has(e):
 					continue
-				_hurt(e, p.dmg, 0.6)
+				_hurt(e, p.dmg, 0.8 if p.boom else 0.6)
+				if p.boom and not e.boss:
+					e.vx = signf(p.vx) * 220.0
+					if p.stun:
+						e.stun = 0.7
 				if p.pierce > 0:
 					p.pierce -= 1
 					p.hit.append(e)
-					p.dmg *= 0.8
+					if not p.boom:
+						p.dmg *= 0.8
 					_burst(Vector2(p.x, p.y - p.h), Color("b8ff9a"), 6, 200.0, 100.0)
 				else:
 					p.life = 0.0
@@ -2680,7 +2804,11 @@ func _input(event: InputEvent) -> void:
 			var mp: Vector2 = get_viewport().get_mouse_position()
 			if mp.y < 120.0 and (mp.x < 230.0 or mp.x > 780.0):
 				over_ui = true
-			if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
+				alt_buf = true
+			elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.shift_pressed and not over_ui:
+				alt_buf = true
+			elif event.button_index == MOUSE_BUTTON_LEFT:
 				if event.pressed and not over_ui:
 					click_buf = true
 					mouse_down = true
@@ -2872,6 +3000,7 @@ func _draw_actors() -> void:
 			5: _draw_eproj(c, it[2] as EProj)
 			4: _draw_prop(c, it[2] as Prop)
 	_draw_cast(c, 1)
+	_draw_slashes(c)
 	for g in ghosts:
 		var gk := float(g["t"]) / 0.42
 		var ge := Ent.new()
@@ -2925,7 +3054,11 @@ func _draw_hero(c: Node2D) -> void:
 		d_sq = Vector2(sq.x * cs.x, sq.y * cs.y)
 		d_face = float(cp[2])
 		lift = float(cp[3])
-	Gfx.knight(c, Vector2(px, gy - jh - lift), 1.32 * ds, cls, t, d_face, moving and jh == 0.0, d_atk, d_sq, false, W, jh + lift, clampf((inv - 0.5) / 0.4, 0.0, 1.0), guard_k)
+	var wpx: Dictionary = W
+	if weapon_out and (cls == "guerrier" or cls == "paladin"):
+		wpx = W.duplicate()
+		wpx["hide"] = true
+	Gfx.knight(c, Vector2(px, gy - jh - lift), 1.32 * ds, cls, t, d_face, moving and jh == 0.0, d_atk, d_sq, false, wpx, jh + lift, clampf((inv - 0.5) / 0.4, 0.0, 1.0), guard_k)
 	if parry_fx > 0.0:
 		var pk := 1.0 - parry_fx / 0.3
 		var fc := Vector2(px + face * 40.0 * ds, gy - jh - 72.0 * ds)
@@ -3082,9 +3215,39 @@ func _draw_eproj(c: Node2D, p: EProj) -> void:
 			c.draw_circle(pos + Vector2(-3, -3), 3.0, Color(1, 1, 1, 0.7))
 
 
+func _draw_thrown(c: Node2D, pos: Vector2, ang: float, is_sword: bool, col: Color, alpha: float) -> void:
+	c.draw_set_transform(pos, ang, Vector2(1.25, 1.25))
+	var outline := alpha >= 0.99
+	if is_sword:
+		var blade := PackedVector2Array([Vector2(-4, 20), Vector2(-4, -26), Vector2(0, -38), Vector2(4, -26), Vector2(4, 20)])
+		if outline:
+			Gfx.shape(c, blade, col, 3.0)
+			Gfx.rect(c, Rect2(-13, 20, 26, 7), 3.0, Color("ffd23f"), 3.0)
+			Gfx.rect(c, Rect2(-3, 27, 6, 16), 3.0, Color("7a4a1e"), 3.0)
+		else:
+			c.draw_colored_polygon(blade, Color(col, alpha))
+			c.draw_rect(Rect2(-13, 20, 26, 7), Color(1.0, 0.82, 0.25, alpha))
+	else:
+		if outline:
+			Gfx.rect(c, Rect2(-3.5, -24, 7, 62), 3.0, Color("8a5a34"), 3.5)
+			Gfx.rect(c, Rect2(-15, -46, 30, 28), 6.0, col, 4.0)
+			c.draw_circle(Vector2(0, -32), 5.0, Color(1, 1, 1, 0.7))
+		else:
+			c.draw_rect(Rect2(-3.5, -24, 7, 62), Color(0.54, 0.35, 0.2, alpha))
+			c.draw_rect(Rect2(-15, -46, 30, 28), Color(col, alpha))
+	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 func _draw_proj(c: Node2D, p: Proj) -> void:
 	var pos := Vector2(p.x, p.y - p.h)
 	c.draw_colored_polygon(Gfx.ellipse_pts(Vector2(p.x, p.y), 14.0, 4.0), Color(0, 0, 0, 0.2))
+	if p.boom:
+		var sp := p.age * 21.0 * (1.0 if p.vx >= 0.0 else -1.0) * (-1.0 if p.ret else 1.0)
+		for gi in range(4, 0, -1):
+			_draw_thrown(c, pos, sp - float(gi) * 0.45 * signf(sp), p.c == "guerrier", p.col, 0.1 * float(5 - gi))
+		_draw_thrown(c, pos, sp, p.c == "guerrier", p.col, 1.0)
+		_glow(c, pos, 26.0, Color(p.col, 0.5))
+		return
 	if p.c == "mage":
 		c.draw_circle(pos, 18.0, Color(p.col, 0.35))
 		Gfx.blob(c, pos, 10.0, 10.0, p.col.lerp(Color("ff8c1a"), 0.35), 3.0)
@@ -3117,6 +3280,13 @@ func _draw_hud() -> void:
 	Gfx.text(c, "%s : %s" % [skey, str(sinfo["name"])] if sr >= 1.0 else str(sinfo["name"]), 148.0, 284.0, 14, Color("ffd23f") if sr >= 1.0 else Color("c9d0dc"))
 	c.draw_rect(Rect2(148, 292, 110, 7), Color(0, 0, 0, 0.5))
 	c.draw_rect(Rect2(148, 292, 110.0 * sr, 7), Color("ffd23f") if sr >= 1.0 else Color("8a4fe0"))
+	var ainfo: Dictionary = ALT[cls]
+	var ar := 1.0 - alt_cd / float(ainfo["cd"])
+	var akey := "Alt" if Game.touch.enabled else Game.key_label("alt")
+	var atxt := "Arme lancée…" if weapon_out else ("%s : %s" % [akey, str(ainfo["name"])] if ar >= 1.0 else str(ainfo["name"]))
+	Gfx.text(c, atxt, 148.0, 318.0, 13, Color("7fe8dc") if ar >= 1.0 and not weapon_out else Color("c9d0dc"))
+	c.draw_rect(Rect2(148, 324, 110, 5), Color(0, 0, 0, 0.5))
+	c.draw_rect(Rect2(148, 324, 110.0 * ar, 5), Color("2fa59b"))
 	if combo_n >= 3:
 		var k := 1.0 + 0.25 * clampf(combo_t - 2.1, 0.0, 0.3) * 3.0
 		Gfx.ctext(c, "COMBO x%d" % combo_n, 840.0, 150.0, int(26.0 * k), Color("ffd23f") if combo_n < 10 else Color("ff8a3a"))

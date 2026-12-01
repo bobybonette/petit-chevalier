@@ -9,6 +9,7 @@ const BTN := {
 	"parry": {"c": Vector2(900, 312), "r": 40.0, "col": Color("f2a93b"), "label": "Parer"},
 	"pick": {"c": Vector2(780, 346), "r": 34.0, "col": Color("3fae49"), "label": "Prendre"},
 	"special": {"c": Vector2(688, 372), "r": 36.0, "col": Color("8a4fe0"), "label": "Spécial"},
+	"alt": {"c": Vector2(918, 472), "r": 28.0, "col": Color("2fa59b"), "label": "Alt"},
 	"potion": {"c": Vector2(632, 480), "r": 30.0, "col": Color("c2428a"), "label": "Potion"},
 }
 const STICK_R := 66.0
